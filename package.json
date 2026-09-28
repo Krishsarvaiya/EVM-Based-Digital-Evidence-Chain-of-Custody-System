@@ -1,0 +1,43 @@
+{
+  "name": "digital-evidence-coc",
+  "version": "1.0.0",
+  "description": "EVM-Based Digital Evidence Chain of Custody System",
+  "private": true,
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "lint": "next lint",
+    "blockchain:node": "hardhat node",
+    "blockchain:compile": "hardhat compile",
+    "blockchain:test": "hardhat test",
+    "blockchain:deploy": "hardhat run scripts/deploy.ts --network localhost",
+    "blockchain:deploy:sepolia": "hardhat run scripts/deploy.ts --network sepolia",
+    "test:browser": "node scripts/run-all-browser-validations.js"
+  },
+  "dependencies": {
+    "@openzeppelin/contracts": "^5.0.2",
+    "clsx": "^2.1.1",
+    "crypto-js": "^4.2.0",
+    "ethers": "^6.13.2",
+    "lucide-react": "^0.439.0",
+    "next": "^14.2.10",
+    "pinata-web3": "^0.5.2",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "tailwind-merge": "^2.5.2"
+  },
+  "devDependencies": {
+    "@nomicfoundation/hardhat-toolbox": "^5.0.0",
+    "@types/crypto-js": "^4.2.2",
+    "@types/node": "^20.16.5",
+    "@types/react": "^18.3.5",
+    "@types/react-dom": "^18.3.0",
+    "autoprefixer": "^10.4.20",
+    "hardhat": "^2.22.10",
+    "playwright-core": "^1.63.0",
+    "postcss": "^8.4.45",
+    "tailwindcss": "^3.4.11",
+    "typescript": "^5.6.2"
+  }
+}
