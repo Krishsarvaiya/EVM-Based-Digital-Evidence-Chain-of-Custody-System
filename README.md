@@ -1,52 +1,149 @@
 # EVM-Based Digital Evidence Chain of Custody System
 
-An enterprise-grade, cryptographically verifiable, decentralized Digital Evidence Chain of Custody (CoC) platform engineered for law enforcement agencies, forensic laboratories, and judicial authorities.
+## Overview
 
-The system replaces legacy centralized infrastructure with Solidity smart contracts on an EVM-compatible layer (Localhost / Polygon / Base / Arbitrum), OpenZeppelin Role-Based Access Control (RBAC), client-side AES-256 metadata encryption, IPFS content-addressed storage (Pinata), and mandatory photographic proof-of-condition verification for physical handovers.
+The **EVM-Based Digital Evidence Chain of Custody System** is a decentralized forensic evidence ledger and custody management application engineered for law enforcement agencies, forensic crime laboratories, and judicial authorities.
+
+It integrates Solidity smart contracts on an EVM-compatible blockchain layer, OpenZeppelin Role-Based Access Control (RBAC), client-side AES-256 metadata encryption, IPFS content-addressed storage (Pinata), and mandatory photographic proof-of-condition verification for physical evidence handovers.
 
 ---
 
-## 1. Project Overview & Architecture
+## The Problem & Project Objectives
 
-### System Flow
+### The Problem
+In modern digital and physical forensics, evidence reliability depends on proving who handled an item, when custody changed, and whether the evidence remained unaltered. Traditional centralized database records and paper custody logs face significant challenges:
+- Vulnerability to retroactive tampering or administrative manipulation.
+- Lack of cryptographic linkage between physical custody handovers and condition inspection.
+- Difficulty for independent judicial auditors or defense attorneys to independently verify historical records without trusting system administrators.
+
+### Project Objectives
+1. **Cryptographically Immutable Custody Ledger**: Anchor all evidence registration and custody transition events on an EVM smart contract state machine.
+2. **Two-Party Handover Handshake**: Enforce a strict protocol (`CheckedIn` &rarr; `TransferRequested` &rarr; `TransferApproved` &rarr; `CheckedIn`) where transfers require both custodian request and officer authorization.
+3. **Mandatory Proof-of-Condition Verification**: Obligate receiving custodians to record and pin an unedited condition photograph and inspection notes before taking custody.
+4. **Decentralized Off-Chain Storage with Bitstream Integrity**: Retain heavy evidence files and encrypted metadata envelopes off-chain on IPFS while logging immutable content multihashes (CIDs) and SHA-256 digests on-chain.
+5. **Independent Judicial Verification**: Equip judicial officers and auditors with automated cryptographic auditing tools to verify file bitstreams against immutable on-chain records.
+
+---
+
+## Role-Based Access Control (RBAC)
+
+The platform enforces four explicit cryptographic roles managed via OpenZeppelin `AccessControl`:
+
+| Role | Contract Constant | Primary Responsibilities |
+|---|---|---|
+| **Administrator** | `DEFAULT_ADMIN_ROLE` | Initializes the smart contract infrastructure, grants/revokes officer, custodian, and auditor roles via the Admin Console ([`/admin`](#step-1-connect-metamask-to-hardhat-localhost)). |
+| **Investigating Officer** | `OFFICER_ROLE` | Registers initial evidence intake ([`/register`](#2-evidence-registration-officer)), encrypts sensitive metadata client-side, authorizes or rejects incoming custody transfer requests ([`/transfer`](#4-authorize-handover-investigating-officer)). |
+| **Receiving Custodian** | `CUSTODIAN_ROLE` | Requests custody handovers ([`/transfer`](#3-custody-handover-request-custodian)), performs physical inspection, captures condition photograph proof, and confirms receipt on-chain ([`/receive`](#5-confirm-handover--photo-proof-receiving-custodian)). |
+| **Auditor / Court Official** | `AUDITOR_ROLE` | Independently audits the complete lifecycle timeline, validates on-chain multihash proofs, and executes automated bitstream integrity verification ([`/audit`](#6-judicial-audit--integrity-verification-court--auditor)). |
+
+---
+
+## End-to-End Forensic Workflow
+
+The complete lifecycle of an evidence item progresses through six synchronized stages:
+
 ```
-+-----------------------------------------------------------------------------------+
-|                                  USER LAYER                                       |
-|  [ Admin / Registrar ]   [ Investigating Officer ]   [ Custodian ]   [ Court / Auditor ]
-+-----------------------------------------+-----------------------------------------+
-                                          |
-                                          v
-+-----------------------------------------------------------------------------------+
-|                            WEB APPLICATION (Next.js 14)                           |
-|  - AES-256 Client Encryption (crypto-js)       - Ethers.js v6 Web3 Middleware     |
-|  - HTML5 & WebRTC Camera Capture Engine        - Real-Time Transaction Status Modal|
-+-----------------------------------------+-----------------------------------------+
-                    |                                       |
-                    v                                       v
-+---------------------------------------+   +---------------------------------------+
-|           OFF-CHAIN STORAGE           |   |            ON-CHAIN LEDGER            |
-|         (IPFS via Pinata SDK)         |   |         (EVM Smart Contract)          |
-|                                       |   |                                       |
-| - Encrypted Metadata JSON             |   | - EvidenceChainOfCustody.sol          |
-| - Initial Evidence Photograph         |   | - OpenZeppelin AccessControl (RBAC)   |
-| - Proof-of-Condition Handover Photos  |   | - Strict Handover State Machine       |
-| - SHA-256 Content-Addressed CIDs      |   | - Immutable Event Logs                |
-+---------------------------------------+   +---------------------------------------+
+[Evidence Registration] ──> [Custody Request] ──> [Officer Approval] ──> [Proof-of-Condition Capture] ──> [Receipt Confirmation] ──> [Judicial Audit]
+   (Officer intake,             (Custodian               (Assigned IO              (Receiving custodian            (Active custodian              (Auditor runs
+  client AES-256 + IPFS)      submits on-chain)        authorizes on-chain)       pins handover photo)            updated on-chain)          bitstream checks)
+```
+
+1. **Evidence Registration**: An Investigating Officer inputs case details, encrypts confidential metadata client-side using AES-256, computes the image SHA-256 digest, uploads media/metadata to IPFS, and executes `registerEvidence()` on the blockchain.
+2. **Custody Transfer Request**: A receiving custodian identifies the evidence item and submits a formal request via `requestTransfer()`. State transitions to `TransferRequested`.
+3. **Officer Authorization**: The assigned Investigating Officer reviews the request and signs `approveTransfer()`. State transitions to `TransferApproved`.
+4. **Proof-of-Condition Capture**: The receiving custodian inspects tamper seals, captures a mandatory condition photograph via HTML5/WebRTC camera or file intake, and pins the photo to IPFS to obtain a verification CID.
+5. **Receipt Confirmation**: The receiving custodian signs `confirmReceipt(evidenceId, proofCid, statusNote)`, updating the current custodian and appending an immutable custody record to the evidence history. State returns to `CheckedIn`.
+6. **Judicial Audit & Verification**: Court officials review the chronological timeline, examine initial vs. handover condition photos, and execute bitstream checks against recorded multihashes.
+
+---
+
+## Architecture Diagram
+
+```mermaid
+flowchart TD
+    subgraph Users["Authorized Forensic Actors"]
+        Admin["Administrator<br/>(DEFAULT_ADMIN_ROLE)"]
+        IO["Investigating Officer<br/>(OFFICER_ROLE)"]
+        Custodian["Receiving Custodian<br/>(CUSTODIAN_ROLE)"]
+        Auditor["Court Auditor<br/>(AUDITOR_ROLE)"]
+    end
+
+    subgraph Frontend["Next.js 14 Web Application"]
+        UI["React 18 / Tailwind UI<br/>(Pages: /register, /transfer, /receive, /audit, /admin)"]
+        Web3["Ethers.js v6 Web3 Middleware<br/>(Wallet Context, EIP-1193 Provider)"]
+        Crypto["Client-Side Cryptography<br/>(AES-256 crypto-js & Web Crypto SHA-256)"]
+        Cam["Proof-of-Condition Camera<br/>(HTML5 / WebRTC Stream Capture)"]
+    end
+
+    subgraph Storage["Off-Chain Decentralized Storage"]
+        IPFSRoute["Next.js Server API Proxy<br/>(/api/ipfs/* Gateway)"]
+        Pinata["Pinata Cloud / Local IPFS Store<br/>(Encrypted JSON Metadata & Media CIDs)"]
+    end
+
+    subgraph Blockchain["EVM Smart Contract Layer"]
+        SC["EvidenceChainOfCustody.sol<br/>(OpenZeppelin AccessControl)"]
+        State["Custody State Machine<br/>CheckedIn ➔ Requested ➔ Approved ➔ CheckedIn"]
+        Ledger[("Immutable Ledger History<br/>CIDs, Custodian Addresses, Timestamps")]
+    end
+
+    Admin -->|Manage Roles| UI
+    IO -->|Register & Approve| UI
+    Custodian -->|Request & Take Custody| UI
+    Auditor -->|Inspect & Verify| UI
+
+    UI --> Crypto
+    UI --> Cam
+    UI --> Web3
+
+    Crypto -->|Encrypted Payload & Digests| IPFSRoute
+    Cam -->|Proof Photos| IPFSRoute
+    IPFSRoute --> Pinata
+
+    Web3 -->|Sign State Transactions| SC
+    SC --> State
+    State --> Ledger
+    Pinata -.->|Resolve Bitstream for Audit| UI
+    Ledger -.->|Verify Multihashes| UI
 ```
 
 ---
 
-## 2. Technology Stack
+## Security Properties & System Limitations
 
-* **Blockchain & Smart Contracts**: Solidity `v0.8.20`, OpenZeppelin Contracts `v5.0.2`, Hardhat `v2.22.10`, Ethers.js `v6.13.2`.
-* **Frontend**: Next.js `14.2` (App Router, Server Components & Static Prerendering), React `18.3`, Tailwind CSS `3.4`, Lucide React icons.
-* **Storage**: IPFS Content-Addressed Storage (`pinata-web3`, Pinata REST API, with fallback verified local IPFS mock caching for offline local development).
-* **Data Security**: Client-Side AES-256 Symmetric Encryption (`crypto-js`) for confidential case notes, incident locations, and officer details.
-* **Camera Capture**: HTML5 `<input type="file" accept="image/*" capture="environment">` and direct WebRTC `getUserMedia` camera stream with instant snapshot preview and IPFS pinning.
+### Security Properties
+- **Historical Immutability**: All evidence registrations, handover authorizations, and receipt events are permanently written to EVM event logs and state storage, preventing retroactive modification.
+- **Strict Role Enforcement**: On-chain function guards (`onlyRole(OFFICER_ROLE)`, `onlyRole(CUSTODIAN_ROLE)`, `onlyRole(DEFAULT_ADMIN_ROLE)`) ensure only verified cryptographic addresses execute authorized actions.
+- **Two-Party Custody Handshake**: Neither party can unilaterally complete a transfer; the state machine strictly prohibits unapproved receipts, duplicate requests, or self-transfers.
+- **Mandatory Photo Condition Anchoring**: Receipts are rejected on-chain if an empty proof CID is provided (`require(bytes(_proofIpfsHash).length > 0)`).
+- **Client-Side Metadata Secrecy**: Sensitive case details are encrypted before leaving the client browser; raw plaintext metadata is never published to IPFS or the blockchain.
+
+### Important Boundaries & MVP Limitations
+> [!WARNING]
+> **CRITICAL FORENSIC, LEGAL & OPERATIONAL DISCLOSURES:**
+>
+> 1. **Data Authenticity vs. Blockchain Immutability**: Blockchain records guarantee that historical custody records and hashes have not been altered since the block timestamp. **A blockchain cannot independently verify that physical evidence was authentic when initially seized, or that physical chain-of-custody protocols were followed outside the software.**
+> 2. **Client-Side Passphrase Encryption (MVP Limitation)**: The current prototype utilizes user-supplied symmetric AES-256 passphrases for demonstration and development purposes. **This is not production-grade key management.** Production multi-agency deployments must implement **Asymmetric Envelope Encryption (ECIES / RSA-OAEP)** targeting verified recipient public keys, or an enterprise **Key Management Service / Hardware Security Module (AWS KMS, Google Cloud KMS, HashiCorp Vault, FIPS 140-2 Level 3 HSM)**.
+> 3. **Validation Status**: The reported test suites reflect **rigorous local automated validation** (Hardhat unit tests and headless Chrome browser validation). **No public testnet deployment has occurred, and the project has not undergone an independent professional security or smart-contract audit.**
+> 4. **No Claim of Legal Admissibility**: This project is an open-source technical prototype and proof-of-concept. It does not certify statutory compliance with specific legal jurisdictions, criminal procedure rules, or digital forensics evidence admissibility standards (e.g., ISO/IEC 27037 or Federal Rules of Evidence). Production deployment requires comprehensive operational controls, legal reviews, and security hardening.
 
 ---
 
-## 3. Directory Structure
+## Quick Start & Section Links
+
+| Action | Command / Target | Link |
+|---|---|---|
+| **Install Dependencies** | `npm install` | [Prerequisites & Setup](#6-quick-start-running-the-system-locally) |
+| **Run Unit Tests (26 Tests)** | `npm run blockchain:test` | [Automated Testing](#step-2-run-automated-tests) |
+| **Run E2E Browser Test Suite** | `npm run test:browser` | [Browser Validation Suite](#real-browser-end-to-end-validation-suite-google-chrome) |
+| **Launch Local Blockchain** | `npm run blockchain:node` | [Local Node Setup](#step-3-launch-local-hardhat-evm-node) |
+| **Deploy Contract Locally** | `npm run blockchain:deploy` | [Contract Deployment](#step-4-deploy-smart-contract-to-local-node) |
+| **Run Web Application** | `npm run dev` | [Running Frontend](#step-5-start-the-nextjs-frontend) |
+| **Deploy to Sepolia Testnet** | `npm run blockchain:deploy:sepolia` | [EVM Testnet Deployment](#7-deploying-to-an-evm-testnet-sepolia-amoy-arbitrum) |
+| **Step-by-Step UI Guide** | Account 0 &rarr; 1 &rarr; 2 &rarr; 3 walkthrough | [Workflow Walkthrough](#8-step-by-step-complete-workflow-walkthrough) |
+
+---
+
+## 1. Directory Structure
 
 ```text
 digital-evidence-coc/
@@ -85,7 +182,8 @@ digital-evidence-coc/
 ├── contracts/
 │   └── EvidenceChainOfCustody.sol   # Solidity smart contract with strict state machine
 ├── scripts/
-│   └── deploy.ts                    # Hardhat deployment script syncing ABI & address
+│   ├── deploy.ts                    # Hardhat deployment script syncing ABI & address
+│   └── run-all-browser-validations.js # Headless Chrome browser E2E validation suite
 ├── test/
 │   ├── EvidenceChainOfCustody.test.ts # 25 smart contract unit & security edge case tests
 │   └── e2e-workflow.test.ts         # Full end-to-end Section 30 integration test
@@ -101,14 +199,14 @@ digital-evidence-coc/
 ├── hardhat.config.ts                # Hardhat config with Sepolia, Amoy, & Arbitrum support
 ├── tsconfig.json
 ├── tailwind.config.js
-├── .env.example                     # Documented environment variables
-├── .env.local                       # Local development configuration
+├── .env.example                     # Documented environment variables template
+├── .env.local                       # Local development configuration (git-ignored)
 └── package.json
 ```
 
 ---
 
-## 4. Key Architectural Improvements Over the Original PRD
+## 2. Key Architectural Improvements Over the Original PRD
 
 The original PRD specification draft had critical state machine vulnerabilities that were corrected in this implementation:
 
@@ -127,7 +225,7 @@ The original PRD specification draft had critical state machine vulnerabilities 
 
 ---
 
-## 5. Security Architecture: Development vs. Production
+## 3. Security Architecture: Development vs. Production
 
 ### Client-Side Encryption
 * **DEVELOPMENT MODE (Current)**:
@@ -156,7 +254,7 @@ The original PRD specification draft had critical state machine vulnerabilities 
 
 ---
 
-## 6. Prerequisites
+## 4. Prerequisites
 
 * **Node.js**: `v18+` or `v20+` (tested on Node v24)
 * **npm**: `v9+`
@@ -164,7 +262,7 @@ The original PRD specification draft had critical state machine vulnerabilities 
 
 ---
 
-## 7. Environment Variables (`.env.local`)
+## 5. Environment Variables Template (`.env.local`)
 
 ```bash
 # Blockchain Network Configuration (EVM Layer 2 / Localhost / Testnet)
@@ -190,7 +288,7 @@ NEXT_PUBLIC_PINATA_GATEWAY=https://gateway.pinata.cloud/ipfs/
 
 ---
 
-## 8. Quick Start: Running the System Locally
+## 6. Quick Start: Running the System Locally
 
 ### Step 1: Install Dependencies
 ```bash
@@ -233,7 +331,7 @@ Open **[http://localhost:3000](http://localhost:3000)** in your browser.
 
 ---
 
-## 9. Deploying to an EVM Testnet (Sepolia, Amoy, Arbitrum)
+## 7. Deploying to an EVM Testnet (Sepolia, Amoy, Arbitrum)
 
 To deploy to an EVM testnet without rewriting application code:
 
@@ -263,7 +361,7 @@ To deploy to an EVM testnet without rewriting application code:
 
 ---
 
-## 10. Step-by-Step Complete Workflow Walkthrough
+## 8. Step-by-Step Complete Workflow Walkthrough
 
 ### 1. Connect MetaMask to Hardhat Localhost
 * **Network Name**: Hardhat Localhost
@@ -338,7 +436,7 @@ Import the first 3 private keys displayed in your `npm run blockchain:node` term
 
 ---
 
-## 11. Troubleshooting
+## 9. Troubleshooting
 
 * **MetaMask "Nonce too high" or transaction stuck**:
   - When restarting the local node (`npm run blockchain:node`), account nonces reset.
