@@ -3,17 +3,6 @@
 import React, { useState } from "react";
 import { computeSHA256 } from "../../lib/encryption/crypto";
 import { getIPFSGatewayUrl } from "../../lib/ipfs/client";
-import {
-  ShieldCheck,
-  AlertTriangle,
-  FileCheck2,
-  Upload,
-  CheckCircle,
-  XCircle,
-  Hash,
-  RefreshCw,
-  FileSearch,
-} from "lucide-react";
 
 interface IntegrityCheckerProps {
   evidenceId: string;
@@ -76,21 +65,20 @@ export function IntegrityChecker({
       const metaBuffer = await metaRes.arrayBuffer();
       const metaSha256 = await computeSHA256(metaBuffer);
 
-      // Verify metadata payload is valid JSON and contains required forensic schema keys
       let parsedMeta: any = null;
       try {
         const text = new TextDecoder().decode(metaBuffer);
         parsedMeta = JSON.parse(text);
-      } catch (jsonErr) {
+      } catch {
         details.push({
-          item: "Encrypted Metadata Payload Structure",
-          expected: "Valid JSON schema matching PRD Section 3.3",
+          item: "Encrypted metadata payload structure",
+          expected: "Valid JSON metadata schema",
           computed: "Corrupted or non-JSON data stream",
           matches: false,
         });
         setResult({
           status: "failed",
-          message: "INTEGRITY CHECK FAILED: Encrypted metadata is not valid JSON.",
+          message: "Integrity check failed: Encrypted metadata is not valid JSON.",
           details,
         });
         setVerifying(false);
@@ -99,16 +87,16 @@ export function IntegrityChecker({
 
       const metaMatchesId = parsedMeta?.evidenceId === evidenceId;
       details.push({
-        item: "Metadata Payload Content & ID Match",
+        item: "Metadata payload content & ID match",
         expected: `Evidence ID: ${evidenceId}`,
-        computed: `Parsed ID: ${parsedMeta?.evidenceId || "Missing"} (SHA-256: ${metaSha256.substring(0, 16)}...)`,
+        computed: `Parsed ID: ${parsedMeta?.evidenceId || "Missing"} (SHA-256: ${metaSha256})`,
         matches: metaMatchesId,
       });
 
       if (!metaMatchesId) {
         setResult({
           status: "failed",
-          message: `INTEGRITY CHECK FAILED: Metadata evidenceId (${parsedMeta?.evidenceId}) does not match on-chain record (${evidenceId}).`,
+          message: `Integrity check failed: Metadata evidenceId (${parsedMeta?.evidenceId}) does not match on-chain record (${evidenceId}).`,
           details,
         });
         setVerifying(false);
@@ -136,11 +124,11 @@ export function IntegrityChecker({
         }
 
         details.push({
-          item: "Intake Physical Evidence Media Bitstream",
+          item: "Intake photograph bitstream",
           expected: recordedHash
-            ? `Recorded SHA-256 Digest: ${recordedHash}`
+            ? `Recorded SHA-256: ${recordedHash}`
             : `Expected IPFS CID: ${expectedImageCid}`,
-          computed: `Computed SHA-256 Digest: ${computedImgHash} (${imgBuffer.byteLength} bytes)`,
+          computed: `Computed SHA-256: ${computedImgHash} (${imgBuffer.byteLength} bytes)`,
           matches: hashMatch,
         });
 
@@ -148,7 +136,7 @@ export function IntegrityChecker({
           setResult({
             status: "failed",
             message:
-              "INTEGRITY CHECK FAILED: Forensic media digest does not match recorded on-chain SHA-256 hash. Bitstream has been altered or tampered.",
+              "Integrity check failed: Forensic media digest does not match recorded SHA-256 hash.",
             details,
           });
           setVerifying(false);
@@ -159,13 +147,13 @@ export function IntegrityChecker({
       setResult({
         status: "verified",
         message:
-          "INTEGRITY VERIFIED: All cryptographic hashes, IPFS content identifiers, and on-chain ledger records match bit-for-bit with zero discrepancies.",
+          "The intake photograph and encrypted metadata match the recorded hashes unchanged since registration.",
         details,
       });
     } catch (err: any) {
       setResult({
         status: "failed",
-        message: `INTEGRITY CHECK FAILED: ${err.message || "Integrity verification check failed."}`,
+        message: err.message || "Integrity verification check failed.",
         details: [],
       });
     } finally {
@@ -173,8 +161,9 @@ export function IntegrityChecker({
     }
   };
 
-  // Allow auditor to drag-and-drop or select an offline file to verify against on-chain hash
-  const handleManualFileVerification = async (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleManualFileVerification = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -204,162 +193,125 @@ export function IntegrityChecker({
   };
 
   return (
-    <div className="rounded-xl border border-slate-800 bg-slate-900/90 p-5 shadow-sm space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800/80 pb-3">
-        <div className="flex items-center gap-2">
-          <ShieldCheck className="h-5 w-5 text-emerald-400" />
-          <div>
-            <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-200">
-              Forensic Cryptographic Integrity Verification Engine
-            </h4>
-            <span className="text-[10px] text-slate-400 font-mono">
-              Bitstream Audit against On-Chain Multihashes & CIDs
+    <div style={{ marginTop: "16px" }}>
+      <div
+        className={`note${result.status === "failed" ? " note-err" : ""}`}
+        style={{
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: "12px",
+          flexWrap: "wrap",
+        }}
+      >
+        <div style={{ flex: "1 1 280px" }}>
+          {result.status === "verified" ? (
+            <>
+              <span className="p g" style={{ marginRight: "8px" }}>
+                File matches the recorded hash
+              </span>
+              <span>{result.message}</span>
+            </>
+          ) : result.status === "failed" ? (
+            <>
+              <span className="p x" style={{ marginRight: "8px" }}>
+                Integrity check failed
+              </span>
+              <span>{result.message}</span>
+            </>
+          ) : (
+            <span>
+              Verify the intake photograph and metadata bitstream against the
+              recorded IPFS content identifiers and SHA-256 digest.
             </span>
-          </div>
+          )}
         </div>
 
         <button
+          type="button"
           onClick={runVerification}
           disabled={verifying}
-          className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white flex items-center gap-1.5 transition-colors shadow-sm"
+          className={result.status === "verified" ? "bt2" : "btn"}
         >
-          {verifying ? (
-            <>
-              <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-              <span>Verifying Cryptographic Digests...</span>
-            </>
-          ) : (
-            <>
-              <FileCheck2 className="h-3.5 w-3.5" />
-              <span>Execute Integrity Audit</span>
-            </>
-          )}
+          {verifying ? "Verifying…" : "Verify integrity"}
         </button>
       </div>
 
-      <p className="text-xs text-slate-400 leading-relaxed">
-        Verifies the physical intake file against the immutable on-chain record by retrieving the exact bitstream from decentralized content-addressed storage (IPFS) and recomputing the SHA-256 cryptographic digest.
-      </p>
-
-      {/* Results banner */}
-      {result.status === "verified" && (
-        <div className="p-4 rounded-lg bg-emerald-950/40 border border-emerald-800/70 text-emerald-200 space-y-3 animate-in fade-in">
-          <div className="flex items-center gap-2">
-            <CheckCircle className="h-5 w-5 text-emerald-400 shrink-0" />
-            <span className="text-xs font-bold tracking-wider uppercase text-emerald-400 font-mono">
-              ✓ INTEGRITY VERIFIED
-            </span>
-          </div>
-          <p className="text-xs text-emerald-300/90">{result.message}</p>
-
-          <div className="space-y-2 pt-2 border-t border-emerald-800/40">
+      {result.details.length > 0 && (
+        <details className="ec-details" open={result.status === "failed"}>
+          <summary>Verification details</summary>
+          <div style={{ marginTop: "10px", display: "grid", gap: "10px" }}>
             {result.details.map((d, i) => (
               <div
                 key={i}
-                className="p-2.5 rounded bg-slate-950/70 border border-emerald-900/50 font-mono text-[11px] space-y-0.5"
+                style={{
+                  padding: "10px",
+                  border: "1px solid #d8e2df",
+                  borderRadius: "4px",
+                  background: "#f5f8f6",
+                  fontSize: "13px",
+                }}
               >
-                <div className="text-slate-300 font-semibold">{d.item}</div>
-                <div className="text-slate-400 break-all">Expected: {d.expected}</div>
-                <div className="text-emerald-400 break-all">{d.computed}</div>
+                <div style={{ display: "flex", justifyContent: "space-between", gap: "8px" }}>
+                  <strong>{d.item}</strong>
+                  <span className={`p ${d.matches ? "g" : "x"}`}>
+                    {d.matches ? "Match" : "Mismatch"}
+                  </span>
+                </div>
+                <div className="mono" style={{ marginTop: "6px", wordBreak: "break-all", color: "#526763" }}>
+                  Expected: {d.expected}
+                </div>
+                <div className="mono" style={{ marginTop: "2px", wordBreak: "break-all", color: "#182f34" }}>
+                  {d.computed}
+                </div>
               </div>
             ))}
           </div>
-        </div>
+        </details>
       )}
 
-      {result.status === "failed" && (
-        <div className="p-4 rounded-lg bg-rose-950/40 border border-rose-800/70 text-rose-200 space-y-3 animate-in fade-in">
-          <div className="flex items-center gap-2">
-            <XCircle className="h-5 w-5 text-rose-400 shrink-0" />
-            <span className="text-xs font-bold tracking-wider uppercase text-rose-400 font-mono">
-              ⚠ INTEGRITY CHECK FAILED
-            </span>
-          </div>
-          <p className="text-xs text-rose-300/90">{result.message}</p>
+      <details className="ec-details">
+        <summary>Verify a local copy of the intake file</summary>
+        <div style={{ marginTop: "10px" }}>
+          <p style={{ margin: "0 0 10px", fontSize: "13px", color: "#526763" }}>
+            Compute the SHA-256 digest of a file on your computer and compare it
+            against the recorded intake hash without uploading the file.
+          </p>
+          <label className="bt2" style={{ width: "fit-content" }}>
+            {manualVerifying ? "Computing hash…" : "Select local file to verify"}
+            <input
+              type="file"
+              onChange={handleManualFileVerification}
+              className="hidden"
+            />
+          </label>
 
-          {result.details.length > 0 && (
-            <div className="space-y-2 pt-2 border-t border-rose-800/40">
-              {result.details.map((d, i) => (
-                <div
-                  key={i}
-                  className={`p-2.5 rounded bg-slate-950/70 border font-mono text-[11px] space-y-0.5 ${
-                    d.matches ? "border-emerald-900/50" : "border-rose-900/50"
-                  }`}
-                >
-                  <div className="text-slate-300 font-semibold">{d.item}</div>
-                  <div className="text-slate-400 break-all">Expected: {d.expected}</div>
-                  <div className={d.matches ? "text-emerald-400" : "text-rose-400 font-bold"}>
-                    {d.computed}
-                  </div>
+          {manualFileResult && (
+            <div
+              className={`note${manualFileResult.matches ? "" : " note-err"}`}
+              style={{ marginTop: "12px" }}
+            >
+              <span
+                className={`p ${manualFileResult.matches ? "g" : "x"}`}
+                style={{ marginRight: "8px" }}
+              >
+                {manualFileResult.matches
+                  ? "Local file matches recorded hash"
+                  : "Hash mismatch"}
+              </span>
+              <span className="mono">{manualFileResult.fileName}</span>
+              <div className="mono" style={{ marginTop: "6px", wordBreak: "break-all" }}>
+                Computed SHA-256: {manualFileResult.computedHash}
+              </div>
+              {expectedImageHash && (
+                <div className="mono" style={{ marginTop: "2px", wordBreak: "break-all", color: "#526763" }}>
+                  Recorded SHA-256: {expectedImageHash}
                 </div>
-              ))}
+              )}
             </div>
           )}
         </div>
-      )}
-
-      {/* Offline Candidate File Verification Section */}
-      <div className="pt-3 border-t border-slate-800/80 space-y-3">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-medium text-slate-300 flex items-center gap-1.5">
-            <FileSearch className="h-4 w-4 text-blue-400" />
-            Offline Evidence File Audit (Independent Verification)
-          </span>
-        </div>
-        <p className="text-[11px] text-slate-400">
-          Auditors holding a physical flash drive or local disk copy of the evidence image can verify its authenticity by computing its SHA-256 hash locally.
-        </p>
-
-        <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 text-xs font-medium cursor-pointer transition-colors">
-          <Upload className="h-3.5 w-3.5" />
-          Select Local File to Verify
-          <input
-            type="file"
-            onChange={handleManualFileVerification}
-            className="hidden"
-          />
-        </label>
-
-        {manualVerifying && (
-          <div className="text-xs text-blue-400 flex items-center gap-2 font-mono">
-            <RefreshCw className="h-3.5 w-3.5 animate-spin" />
-            Computing SHA-256 multihash in browser sandbox...
-          </div>
-        )}
-
-        {manualFileResult && (
-          <div
-            className={`p-3 rounded-lg border text-xs font-mono space-y-1 ${
-              manualFileResult.matches
-                ? "bg-emerald-950/40 border-emerald-800/70 text-emerald-200"
-                : "bg-rose-950/40 border-rose-800/70 text-rose-200"
-            }`}
-          >
-            <div className="font-bold flex items-center gap-1.5 uppercase">
-              {manualFileResult.matches ? (
-                <>
-                  <CheckCircle className="h-4 w-4 text-emerald-400" />
-                  <span>✓ INTEGRITY VERIFIED (Local File Matches Ledger)</span>
-                </>
-              ) : (
-                <>
-                  <XCircle className="h-4 w-4 text-rose-400" />
-                  <span>⚠ INTEGRITY CHECK FAILED (Hash Mismatch)</span>
-                </>
-              )}
-            </div>
-            <div className="text-slate-300">File: {manualFileResult.fileName}</div>
-            <div className="text-slate-400 break-all">
-              Computed SHA-256: {manualFileResult.computedHash}
-            </div>
-            {expectedImageHash && (
-              <div className="text-slate-400 break-all">
-                Ledger SHA-256: {expectedImageHash}
-              </div>
-            )}
-          </div>
-        )}
-      </div>
+      </details>
     </div>
   );
 }

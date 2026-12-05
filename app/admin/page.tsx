@@ -8,22 +8,54 @@ import {
   OFFICER_ROLE,
   CUSTODIAN_ROLE,
   AUDITOR_ROLE,
+  DEFAULT_ADMIN_ROLE,
   fetchUserRoles,
   parseBlockchainError,
 } from "../../lib/blockchain/client";
 import { TransactionModal } from "../../components/TransactionModal";
 import { TxStatus, UserRoles } from "../../lib/types";
-import {
-  Settings,
-  Shield,
-  UserCheck,
-  UserX,
-  Search,
-  CheckCircle,
-  AlertTriangle,
-  RefreshCw,
-  Key,
-} from "lucide-react";
+
+type RoleKey = "OFFICER" | "CUSTODIAN" | "AUDITOR" | "ADMIN";
+
+const ROLE_ROWS: Array<{
+  key: RoleKey;
+  label: string;
+  constantName: string;
+  roleBytes: string;
+  field: keyof Pick<
+    UserRoles,
+    "isOfficer" | "isCustodian" | "isAuditor" | "isAdmin"
+  >;
+}> = [
+  {
+    key: "OFFICER",
+    label: "Investigating officer",
+    constantName: "OFFICER_ROLE",
+    roleBytes: OFFICER_ROLE,
+    field: "isOfficer",
+  },
+  {
+    key: "CUSTODIAN",
+    label: "Receiving custodian",
+    constantName: "CUSTODIAN_ROLE",
+    roleBytes: CUSTODIAN_ROLE,
+    field: "isCustodian",
+  },
+  {
+    key: "AUDITOR",
+    label: "Court auditor",
+    constantName: "AUDITOR_ROLE",
+    roleBytes: AUDITOR_ROLE,
+    field: "isAuditor",
+  },
+  {
+    key: "ADMIN",
+    label: "Administrator",
+    constantName: "DEFAULT_ADMIN_ROLE",
+    roleBytes: DEFAULT_ADMIN_ROLE,
+    field: "isAdmin",
+  },
+];
 
 export default function AdminConsolePage() {
   const { isConnected, roles, address, refreshRoles } = useWallet();
@@ -31,46 +63,82 @@ export default function AdminConsolePage() {
   const [targetAddress, setTargetAddress] = useState<string>("");
   const [inspectedRoles, setInspectedRoles] = useState<UserRoles | null>(null);
   const [inspecting, setInspecting] = useState<boolean>(false);
+  const [inspectError, setInspectError] = useState<string | null>(null);
+  const [copiedField, setCopiedField] = useState<"contract" | "wallet" | null>(
+    null
+  );
 
   const [txStatus, setTxStatus] = useState<TxStatus>({
     step: "idle",
     message: "",
   });
 
+  const contractAddress = getContractAddress();
+
+  const truncateAddress = (addr: string) => {
+    if (!addr) return "N/A";
+    return `${addr.substring(0, 6)}…${addr.substring(addr.length - 4)}`;
+  };
+
   const inspectAddress = async (addr: string) => {
-    if (!addr.trim()) return;
+    const trimmed = addr.trim();
+    if (!trimmed) return;
     setInspecting(true);
+    setInspectError(null);
     try {
-      const r = await fetchUserRoles(addr.trim());
-      setInspectedRoles(r);
+      const r = await fetchUserRoles(trimmed);
+      if (!r.rawAddress) {
+        setInspectError("Enter a valid 0x Ethereum wallet address.");
+        setInspectedRoles(null);
+      } else {
+        setInspectedRoles(r);
+      }
     } catch (err) {
       console.error("Inspection error:", err);
+      setInspectError("Could not query roles for this address.");
     } finally {
       setInspecting(false);
     }
   };
 
-  const handleGrantRole = async (roleName: "OFFICER" | "CUSTODIAN" | "AUDITOR") => {
-    if (!targetAddress.trim()) {
+  useEffect(() => {
+    if (address && !targetAddress) {
+      setTargetAddress(address);
+      inspectAddress(address);
+    }
+  }, [address]);
+
+  const handleCopy = async (value: string, which: "contract" | "wallet") => {
+    if (!value) return;
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedField(which);
+      setTimeout(() => setCopiedField(null), 2000);
+    } catch {
+      window.prompt("Copy address", value);
+    }
+  };
+
+  const handleInspectSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    inspectAddress(targetAddress);
+  };
+
+  const handleGrantRole = async (row: (typeof ROLE_ROWS)[number]) => {
+    const target = (inspectedRoles?.rawAddress || targetAddress).trim();
+    if (!target) {
       alert("Please enter a valid wallet address.");
       return;
     }
 
-    const roleBytes =
-      roleName === "OFFICER"
-        ? OFFICER_ROLE
-        : roleName === "CUSTODIAN"
-        ? CUSTODIAN_ROLE
-        : AUDITOR_ROLE;
-
     try {
       setTxStatus({
         step: "waiting_wallet",
-        message: `Granting ${roleName}_ROLE to ${targetAddress.trim()}...`,
+        message: `Granting ${row.constantName} to ${target}...`,
       });
 
       const contract = await getContract(true);
-      const tx = await contract.grantRole(roleBytes, targetAddress.trim());
+      const tx = await contract.grantRole(row.roleBytes, target);
 
       setTxStatus({
         step: "confirming",
@@ -82,12 +150,12 @@ export default function AdminConsolePage() {
 
       setTxStatus({
         step: "confirmed",
-        message: `Successfully granted ${roleName}_ROLE to ${targetAddress.trim()}`,
+        message: `Granted ${row.label} (${row.constantName}) to ${truncateAddress(target)}.`,
         txHash: receipt.hash,
       });
 
-      inspectAddress(targetAddress.trim());
-      refreshRoles();
+      await inspectAddress(target);
+      await refreshRoles();
     } catch (err: any) {
       console.error("Grant role error:", err);
       setTxStatus({
@@ -98,27 +166,26 @@ export default function AdminConsolePage() {
     }
   };
 
-  const handleRevokeRole = async (roleName: "OFFICER" | "CUSTODIAN" | "AUDITOR") => {
-    if (!targetAddress.trim()) {
+  const handleRevokeRole = async (row: (typeof ROLE_ROWS)[number]) => {
+    const target = (inspectedRoles?.rawAddress || targetAddress).trim();
+    if (!target) {
       alert("Please enter a valid wallet address.");
       return;
     }
 
-    const roleBytes =
-      roleName === "OFFICER"
-        ? OFFICER_ROLE
-        : roleName === "CUSTODIAN"
-        ? CUSTODIAN_ROLE
-        : AUDITOR_ROLE;
+    const confirmed = window.confirm(
+      `Revoke ${row.label} (${row.constantName}) from ${target}?`
+    );
+    if (!confirmed) return;
 
     try {
       setTxStatus({
         step: "waiting_wallet",
-        message: `Revoking ${roleName}_ROLE from ${targetAddress.trim()}...`,
+        message: `Revoking ${row.constantName} from ${target}...`,
       });
 
       const contract = await getContract(true);
-      const tx = await contract.revokeRole(roleBytes, targetAddress.trim());
+      const tx = await contract.revokeRole(row.roleBytes, target);
 
       setTxStatus({
         step: "confirming",
@@ -130,12 +197,12 @@ export default function AdminConsolePage() {
 
       setTxStatus({
         step: "confirmed",
-        message: `Successfully revoked ${roleName}_ROLE from ${targetAddress.trim()}`,
+        message: `Revoked ${row.label} (${row.constantName}) from ${truncateAddress(target)}.`,
         txHash: receipt.hash,
       });
 
-      inspectAddress(targetAddress.trim());
-      refreshRoles();
+      await inspectAddress(target);
+      await refreshRoles();
     } catch (err: any) {
       console.error("Revoke role error:", err);
       setTxStatus({
@@ -147,200 +214,170 @@ export default function AdminConsolePage() {
   };
 
   return (
-    <div className="max-w-4xl mx-auto space-y-8">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800 pb-4">
-        <div>
-          <h1 className="text-xl font-bold text-white flex items-center gap-2">
-            <Settings className="h-5 w-5 text-purple-400" />
-            Security & Role-Based Access Control (RBAC) Console
-          </h1>
-          <p className="text-xs text-slate-400 mt-1">
-            Admin console: Authorize Investigating Officers, Custodians, and Court Auditors using OpenZeppelin AccessControl.
-          </p>
-        </div>
-
-        <span className="px-3 py-1 rounded-full bg-purple-950/70 border border-purple-800/60 text-purple-300 text-xs font-mono">
-          DEFAULT_ADMIN_ROLE
-        </span>
-      </div>
-
-      {/* Contract Information */}
-      <div className="rounded-xl border border-slate-800 bg-slate-900 p-6 space-y-3">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-          Smart Contract Infrastructure
-        </h3>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs font-mono">
-          <div className="p-3 rounded-lg bg-slate-950 border border-slate-800/80">
-            <span className="text-[10px] text-slate-500 uppercase block">Contract Address</span>
-            <span className="text-blue-400 break-all">{getContractAddress()}</span>
-          </div>
-
-          <div className="p-3 rounded-lg bg-slate-950 border border-slate-800/80">
-            <span className="text-[10px] text-slate-500 uppercase block">Your Wallet Address</span>
-            <span className="text-slate-300 break-all">{address || "Disconnected"}</span>
-          </div>
+    <div>
+      <div className="row" style={{ alignItems: "flex-start", marginBottom: "6px" }}>
+        <div style={{ flex: "2 1 300px" }}>
+          <h1>Admin console</h1>
+          <p className="ec-sub">Manage who can do what. Administrator only.</p>
         </div>
       </div>
 
-      {/* Role Management Form */}
-      <div className="rounded-xl border border-slate-800 bg-slate-900 p-6 space-y-6">
+      {isConnected && !roles.isAdmin && (
+        <div className="note note-warn" style={{ marginBottom: "18px" }}>
+          Connected wallet does not hold <span className="mono">DEFAULT_ADMIN_ROLE</span>.
+          Role grants and revocations require an Administrator wallet.
+        </div>
+      )}
+
+      <div className="cols">
         <div>
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">
-            Assign / Revoke Cryptographic Roles
-          </h3>
-          <p className="text-xs text-slate-400">
-            Enter a target wallet address to inspect existing permissions and assign or revoke roles.
-          </p>
+          <small style={{ color: "#526763" }}>Contract address</small>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "8px",
+              flexWrap: "wrap",
+              marginTop: "4px",
+            }}
+          >
+            <span className="mono" title={contractAddress}>
+              {truncateAddress(contractAddress)}
+            </span>
+            <button
+              type="button"
+              onClick={() => handleCopy(contractAddress, "contract")}
+              className="bt2 bt2-compact"
+            >
+              {copiedField === "contract" ? "Copied" : "Copy"}
+            </button>
+          </div>
         </div>
 
-        <div className="flex gap-2">
+        <div>
+          <small style={{ color: "#526763" }}>Connected wallet</small>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "8px",
+              flexWrap: "wrap",
+              marginTop: "4px",
+            }}
+          >
+            <span className="mono" title={address || undefined}>
+              {address ? truncateAddress(address) : "Disconnected"}
+            </span>
+            {address && (
+              <button
+                type="button"
+                onClick={() => handleCopy(address, "wallet")}
+                className="bt2 bt2-compact"
+              >
+                {copiedField === "wallet" ? "Copied" : "Copy"}
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <h2>Wallet roles</h2>
+
+      <form onSubmit={handleInspectSubmit} className="row">
+        <div className="f" style={{ flex: "3 1 260px", margin: 0 }}>
+          <label htmlFor="admin-wallet-input">Target wallet address</label>
           <input
+            id="admin-wallet-input"
             type="text"
-            placeholder="Target Wallet Address (0x...)"
+            className="in mono"
+            placeholder="0x..."
             value={targetAddress}
             onChange={(e) => setTargetAddress(e.target.value)}
-            className="flex-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-xs font-mono text-slate-200 focus:outline-none focus:border-purple-500"
           />
-          <button
-            onClick={() => inspectAddress(targetAddress)}
-            disabled={inspecting}
-            className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold rounded-lg flex items-center gap-1.5 transition-colors"
-          >
-            <Search className="h-3.5 w-3.5" />
-            Inspect
-          </button>
         </div>
+        <button
+          type="submit"
+          disabled={inspecting}
+          className="btn"
+          style={{ flex: "0 0 auto" }}
+        >
+          {inspecting ? "Inspecting…" : "Inspect wallet"}
+        </button>
+      </form>
 
-        {/* Inspected Role Cards */}
-        {inspectedRoles && (
-          <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-2">
-              <span className="text-xs font-mono text-slate-400">
-                Inspecting: {inspectedRoles.rawAddress}
-              </span>
-              {inspectedRoles.isAdmin && (
-                <span className="px-2 py-0.5 text-[10px] font-mono bg-purple-950 text-purple-300 border border-purple-800 rounded">
-                  Admin
-                </span>
-              )}
-            </div>
+      {inspectError && (
+        <div className="note note-err" style={{ marginTop: "14px" }}>
+          {inspectError}
+        </div>
+      )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              {/* Officer Role */}
-              <div className="p-4 rounded-lg bg-slate-900 border border-slate-800 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-white">OFFICER_ROLE</span>
-                  <span
-                    className={`text-[10px] font-mono px-2 py-0.5 rounded ${
-                      inspectedRoles.isOfficer
-                        ? "bg-emerald-950 text-emerald-300 border border-emerald-800"
-                        : "bg-slate-800 text-slate-400"
-                    }`}
-                  >
-                    {inspectedRoles.isOfficer ? "Granted" : "Not Assigned"}
-                  </span>
-                </div>
-                <p className="text-[11px] text-slate-400">
-                  Allows registering evidence and approving transfer handovers.
-                </p>
-                <div className="pt-2 flex gap-2">
-                  <button
-                    onClick={() => handleGrantRole("OFFICER")}
-                    disabled={inspectedRoles.isOfficer}
-                    className="flex-1 py-1.5 text-xs font-medium rounded bg-blue-600 hover:bg-blue-500 disabled:opacity-30 text-white transition-colors"
-                  >
-                    Grant
-                  </button>
-                  <button
-                    onClick={() => handleRevokeRole("OFFICER")}
-                    disabled={!inspectedRoles.isOfficer}
-                    className="flex-1 py-1.5 text-xs font-medium rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-rose-300 transition-colors"
-                  >
-                    Revoke
-                  </button>
-                </div>
-              </div>
+      {inspectedRoles && (
+        <div style={{ marginTop: "14px" }}>
+          <p style={{ fontSize: "13px", color: "#526763", margin: "0 0 10px" }}>
+            Inspecting:{" "}
+            <span className="mono" style={{ color: "#182f34", wordBreak: "break-all" }}>
+              {inspectedRoles.rawAddress}
+            </span>
+          </p>
 
-              {/* Custodian Role */}
-              <div className="p-4 rounded-lg bg-slate-900 border border-slate-800 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-white">CUSTODIAN_ROLE</span>
-                  <span
-                    className={`text-[10px] font-mono px-2 py-0.5 rounded ${
-                      inspectedRoles.isCustodian
-                        ? "bg-emerald-950 text-emerald-300 border border-emerald-800"
-                        : "bg-slate-800 text-slate-400"
-                    }`}
-                  >
-                    {inspectedRoles.isCustodian ? "Granted" : "Not Assigned"}
-                  </span>
-                </div>
-                <p className="text-[11px] text-slate-400">
-                  Allows requesting custody and confirming receipt with proof photos.
-                </p>
-                <div className="pt-2 flex gap-2">
-                  <button
-                    onClick={() => handleGrantRole("CUSTODIAN")}
-                    disabled={inspectedRoles.isCustodian}
-                    className="flex-1 py-1.5 text-xs font-medium rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white transition-colors"
-                  >
-                    Grant
-                  </button>
-                  <button
-                    onClick={() => handleRevokeRole("CUSTODIAN")}
-                    disabled={!inspectedRoles.isCustodian}
-                    className="flex-1 py-1.5 text-xs font-medium rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-rose-300 transition-colors"
-                  >
-                    Revoke
-                  </button>
-                </div>
-              </div>
-
-              {/* Auditor Role */}
-              <div className="p-4 rounded-lg bg-slate-900 border border-slate-800 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-white">AUDITOR_ROLE</span>
-                  <span
-                    className={`text-[10px] font-mono px-2 py-0.5 rounded ${
-                      inspectedRoles.isAuditor
-                        ? "bg-emerald-950 text-emerald-300 border border-emerald-800"
-                        : "bg-slate-800 text-slate-400"
-                    }`}
-                  >
-                    {inspectedRoles.isAuditor ? "Granted" : "Not Assigned"}
-                  </span>
-                </div>
-                <p className="text-[11px] text-slate-400">
-                  Designated read-only auditor or judicial official credentials.
-                </p>
-                <div className="pt-2 flex gap-2">
-                  <button
-                    onClick={() => handleGrantRole("AUDITOR")}
-                    disabled={inspectedRoles.isAuditor}
-                    className="flex-1 py-1.5 text-xs font-medium rounded bg-amber-600 hover:bg-amber-500 disabled:opacity-30 text-white transition-colors"
-                  >
-                    Grant
-                  </button>
-                  <button
-                    onClick={() => handleRevokeRole("AUDITOR")}
-                    disabled={!inspectedRoles.isAuditor}
-                    className="flex-1 py-1.5 text-xs font-medium rounded bg-slate-800 hover:bg-slate-700 disabled:opacity-30 text-rose-300 transition-colors"
-                  >
-                    Revoke
-                  </button>
-                </div>
-              </div>
-            </div>
+          <div style={{ overflowX: "auto" }}>
+            <table className="tb">
+              <thead>
+                <tr>
+                  <th>Role</th>
+                  <th>Held</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ROLE_ROWS.map((row) => {
+                  const held = inspectedRoles[row.field];
+                  return (
+                    <tr key={row.key}>
+                      <td>
+                        <div>{row.label}</div>
+                        <small className="mono" style={{ color: "#526763", fontSize: "11px" }}>
+                          {row.constantName}
+                        </small>
+                      </td>
+                      <td>
+                        <span className={held ? "p g" : "p a"}>
+                          {held ? "Held" : "Not held"}
+                        </span>
+                      </td>
+                      <td>
+                        {held ? (
+                          <button
+                            type="button"
+                            onClick={() => handleRevokeRole(row)}
+                            disabled={!roles.isAdmin}
+                            className="bt2"
+                          >
+                            Revoke
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleGrantRole(row)}
+                            disabled={!roles.isAdmin}
+                            className="bt2"
+                          >
+                            Grant
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
-        )}
-      </div>
+        </div>
+      )}
 
-      {/* Transaction Modal */}
       <TransactionModal
         status={txStatus}
-        title="Admin Role Transaction"
+        title="Admin role transaction"
         onClose={() => setTxStatus({ step: "idle", message: "" })}
       />
     </div>

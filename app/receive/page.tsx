@@ -5,25 +5,37 @@ import { useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { useWallet } from "../../components/wallet/WalletContext";
 import { getContract, parseBlockchainError } from "../../lib/blockchain/client";
-import { CustodyStatus, EvidenceOnChain, TxStatus } from "../../lib/types";
-import { fetchIPFSJSON } from "../../lib/ipfs/client";
+import {
+  CustodyRecord,
+  CustodyStatus,
+  EvidenceOnChain,
+  TxStatus,
+} from "../../lib/types";
+import { fetchIPFSJSON, getIPFSGatewayUrl } from "../../lib/ipfs/client";
 import { CameraCapture } from "../../components/camera/CameraCapture";
 import { TransactionModal } from "../../components/TransactionModal";
-import {
-  Camera,
-  CheckCircle2,
-  FileCheck,
-  Shield,
-  ArrowRightLeft,
-  AlertTriangle,
-  RefreshCw,
-  User,
-  Info,
-} from "lucide-react";
 
 interface ApprovedTransferItem {
   evidence: EvidenceOnChain;
   caseNumber?: string;
+  initialImageCid?: string;
+  intakeTimestamp?: number;
+}
+
+function CameraOutlineSvg() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.65"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M3 8h4l2-3h6l2 3h4v12H3z M15.5 13.5a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0" />
+    </svg>
+  );
 }
 
 function ReceiveContent() {
@@ -31,12 +43,14 @@ function ReceiveContent() {
   const searchParams = useSearchParams();
   const prefillId = searchParams.get("id") || "";
 
-  const { isConnected, roles, address } = useWallet();
+  const { isConnected, address } = useWallet();
 
-  const [approvedItems, setApprovedItems] = useState<ApprovedTransferItem[]>([]);
+  const [approvedItems, setApprovedItems] = useState<ApprovedTransferItem[]>(
+    []
+  );
   const [selectedId, setSelectedId] = useState<string>(prefillId);
   const [statusNote, setStatusNote] = useState<string>(
-    "Forensic tamper seals inspected and verified intact upon laboratory intake."
+    "Forensic tamper seals inspected and verified intact upon intake."
   );
   const [proofCid, setProofCid] = useState<string>("");
   const [loading, setLoading] = useState<boolean>(true);
@@ -69,18 +83,48 @@ function ReceiveContent() {
             createdAt: Number(data.createdAt),
           };
 
-          let caseNumber = "Unknown";
+          let caseNumber: string | undefined;
+          let initialImageCid: string | undefined;
+          let intakeTimestamp: number | undefined;
+
           try {
             const meta = await fetchIPFSJSON(onChain.encryptedMetadataHash);
             if (meta?.caseNumber) caseNumber = meta.caseNumber;
-          } catch {}
+            if (meta?.initialImageCid) initialImageCid = meta.initialImageCid;
+          } catch {
+            // metadata unavailable
+          }
 
-          list.push({ evidence: onChain, caseNumber });
+          try {
+            const histData = await contract.getCustodyHistory(id);
+            const formatted: CustodyRecord[] = histData.map((h: any) => ({
+              custodian: h.custodian,
+              ipfsHash: h.ipfsHash,
+              timestamp: Number(h.timestamp),
+              statusNote: h.statusNote,
+            }));
+            if (formatted.length > 0) {
+              initialImageCid = initialImageCid || formatted[0].ipfsHash;
+              intakeTimestamp = formatted[0].timestamp;
+            }
+          } catch {
+            // history unavailable
+          }
+
+          list.push({
+            evidence: onChain,
+            caseNumber,
+            initialImageCid,
+            intakeTimestamp,
+          });
         }
       }
 
       setApprovedItems(list);
-      if (!selectedId && list.length > 0) {
+      if (
+        list.length > 0 &&
+        (!selectedId || !list.some((i) => i.evidence.evidenceId === selectedId))
+      ) {
         setSelectedId(list[0].evidence.evidenceId);
       }
     } catch (err) {
@@ -108,7 +152,9 @@ function ReceiveContent() {
     }
 
     if (!proofCid) {
-      alert("Mandatory physical condition photograph is required before confirming custody receipt.");
+      alert(
+        "Mandatory physical condition photograph is required before confirming custody receipt."
+      );
       return;
     }
 
@@ -135,7 +181,7 @@ function ReceiveContent() {
 
       setTxStatus({
         step: "confirmed",
-        message: `Custody receipt for ${selectedId} confirmed! You are now the active on-chain custodian.`,
+        message: `Custody receipt for ${selectedId} confirmed. You are now the active on-chain custodian.`,
         txHash: receipt.hash,
       });
     } catch (err: any) {
@@ -152,171 +198,228 @@ function ReceiveContent() {
     (item) => item.evidence.evidenceId === selectedId
   );
 
+  const truncateAddress = (addr: string) => {
+    if (!addr) return "N/A";
+    return `${addr.substring(0, 6)}…${addr.substring(addr.length - 4)}`;
+  };
+
+  const formatDate = (timestampSeconds?: number) => {
+    if (!timestampSeconds) return "";
+    return new Date(timestampSeconds * 1000).toLocaleString("en-GB", {
+      day: "numeric",
+      month: "short",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  };
+
+  const isPendingCustodian = Boolean(
+    selectedItem &&
+      address &&
+      address.toLowerCase() ===
+        selectedItem.evidence.pendingCustodian.toLowerCase()
+  );
+
   return (
-    <div className="max-w-4xl mx-auto space-y-8">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800 pb-4">
-        <div>
-          <h1 className="text-xl font-bold text-white flex items-center gap-2">
-            <Camera className="h-5 w-5 text-emerald-400" />
-            Custody Handover Receipt & Proof of Condition
-          </h1>
-          <p className="text-xs text-slate-400 mt-1">
-            Receiving Custodian Protocol: Inspect physical seals, capture mandatory snapshot, and commit receipt to ledger.
+    <div>
+      <div className="row" style={{ alignItems: "flex-start", marginBottom: "6px" }}>
+        <div style={{ flex: "2 1 300px" }}>
+          <h1>Receive &amp; condition</h1>
+          <p className="ec-sub">
+            Match the package to the record, then photograph its condition.
           </p>
         </div>
-
-        <button
-          onClick={loadApprovedTransfers}
-          disabled={loading}
-          className="text-xs text-slate-400 hover:text-white flex items-center gap-1.5"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
-          Refresh Approved Items
-        </button>
+        <div style={{ flex: "0 0 auto" }}>
+          <button
+            type="button"
+            onClick={loadApprovedTransfers}
+            disabled={loading}
+            className="bt2"
+            style={{ border: 0, background: "none", color: "#4a505a" }}
+          >
+            {loading ? "Refreshing…" : "Refresh approved items"}
+          </button>
+        </div>
       </div>
 
       {loading ? (
-        <div className="p-12 text-center text-slate-400 text-xs flex flex-col items-center gap-3">
-          <RefreshCw className="h-5 w-5 animate-spin text-emerald-400" />
-          <span>Checking for approved transfers...</span>
-        </div>
+        <div className="note">Checking for approved transfers…</div>
       ) : approvedItems.length === 0 ? (
-        <div className="p-12 text-center rounded-xl border border-slate-800 bg-slate-900/40 space-y-3">
-          <CheckCircle2 className="h-8 w-8 text-slate-600 mx-auto" />
-          <h3 className="text-sm font-semibold text-slate-300">
-            No Transfers Currently Awaiting Receipt
-          </h3>
-          <p className="text-xs text-slate-500 max-w-sm mx-auto">
-            Before custody can be received, an authorized Investigating Officer must approve a pending transfer request.
+        <div className="empty">
+          <h3>No transfers currently awaiting receipt</h3>
+          <p>
+            Before custody can be received, an authorized investigating officer
+            must approve a pending transfer request.
           </p>
-          <Link
-            href="/transfer"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 rounded-lg transition-colors mt-2"
-          >
-            <ArrowRightLeft className="h-3.5 w-3.5" />
-            Check Transfer Requests
+          <Link href="/transfer" className="btn">
+            Check transfer requests
           </Link>
         </div>
       ) : (
-        <form onSubmit={handleConfirmReceipt} className="space-y-6">
-          {/* Step 1: Select Approved Evidence Item */}
-          <div className="rounded-xl border border-slate-800 bg-slate-900 p-6 space-y-4">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-              1. Select Approved Evidence Item for Receipt
-            </h3>
-
-            <div>
-              <label className="text-xs font-medium text-slate-400 block mb-1">
-                Approved Evidence Item *
-              </label>
+        <form onSubmit={handleConfirmReceipt}>
+          {approvedItems.length > 1 && (
+            <div className="f" style={{ maxWidth: "480px" }}>
+              <label htmlFor="receive-item-select">Approved evidence item</label>
               <select
+                id="receive-item-select"
+                className="in mono"
                 value={selectedId}
                 onChange={(e) => setSelectedId(e.target.value)}
-                className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-xs font-mono font-bold text-blue-400 focus:outline-none focus:border-blue-500"
               >
                 {approvedItems.map((item) => (
-                  <option key={item.evidence.evidenceId} value={item.evidence.evidenceId}>
-                    {item.evidence.evidenceId} — Case: {item.caseNumber} (Awaiting:{" "}
-                    {item.evidence.pendingCustodian.substring(0, 8)}...)
+                  <option
+                    key={item.evidence.evidenceId}
+                    value={item.evidence.evidenceId}
+                  >
+                    {item.evidence.evidenceId} —{" "}
+                    {item.caseNumber || "Unassigned case"}
                   </option>
                 ))}
               </select>
             </div>
+          )}
 
-            {selectedItem && (
-              <div className="p-4 rounded-lg bg-slate-950 border border-slate-800/80 grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs font-mono">
+          {selectedItem && (
+            <>
+              <div
+                className="row"
+                style={{
+                  border: "1px solid #d8e2df",
+                  padding: "14px",
+                  borderRadius: "4px",
+                  alignItems: "center",
+                }}
+              >
                 <div>
-                  <span className="text-[10px] text-slate-500 uppercase block">
-                    Current Outgoing Custodian
-                  </span>
-                  <span className="text-slate-300 break-all">
-                    {selectedItem.evidence.currentCustodian}
-                  </span>
+                  <small style={{ color: "#526763" }}>Evidence ID</small>
+                  <br />
+                  <b className="mono">{selectedItem.evidence.evidenceId}</b>
                 </div>
                 <div>
-                  <span className="text-[10px] text-emerald-400 uppercase block">
-                    Designated Pending Custodian
-                  </span>
-                  <span className="text-emerald-300 break-all">
+                  <small style={{ color: "#526763" }}>Case number</small>
+                  <br />
+                  <b className="mono">
+                    {selectedItem.caseNumber || "Unassigned"}
+                  </b>
+                </div>
+                <div>
+                  <small style={{ color: "#526763" }}>Pending custodian</small>
+                  <br />
+                  <b
+                    className="mono"
+                    title={selectedItem.evidence.pendingCustodian}
+                  >
+                    {truncateAddress(selectedItem.evidence.pendingCustodian)}
+                  </b>
+                </div>
+                <div>
+                  <span className="p b">Approved · awaiting receipt</span>
+                </div>
+              </div>
+
+              {isConnected && !isPendingCustodian && (
+                <div className="note note-warn" style={{ marginTop: "14px" }}>
+                  This handover is assigned to{" "}
+                  <span className="mono">
                     {selectedItem.evidence.pendingCustodian}
                   </span>
+                  . Only that designated custodian can confirm receipt on-chain.
+                </div>
+              )}
+
+              <div className="cols" style={{ marginTop: "20px" }}>
+                <div>
+                  <b style={{ display: "block", marginBottom: "6px" }}>
+                    Original intake photograph
+                  </b>
+                  <div className="ph" role="img" aria-label="Intake photo">
+                    {selectedItem.initialImageCid ? (
+                      <>
+                        <img
+                          src={getIPFSGatewayUrl(selectedItem.initialImageCid)}
+                          alt="Original intake photograph"
+                          style={{
+                            maxWidth: "100%",
+                            maxHeight: "220px",
+                            objectFit: "contain",
+                            borderRadius: "4px",
+                          }}
+                        />
+                        <span className="mono" style={{ fontSize: "12px" }}>
+                          {truncateAddress(selectedItem.evidence.assignedIO)}
+                          {selectedItem.intakeTimestamp
+                            ? ` · ${formatDate(selectedItem.intakeTimestamp)}`
+                            : ""}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <CameraOutlineSvg />
+                        <span>Intake photograph unavailable</span>
+                      </>
+                    )}
+                  </div>
+                </div>
+
+                <div>
+                  <CameraCapture
+                    onCaptureCompleted={(cid) => setProofCid(cid)}
+                    label="Condition photograph, today"
+                    required={true}
+                  />
                 </div>
               </div>
-            )}
-          </div>
 
-          {/* Step 2: Mandatory Camera Proof-of-Condition */}
-          <div className="rounded-xl border border-slate-800 bg-slate-900 p-6 space-y-4">
-            <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
-                <Camera className="h-4 w-4 text-emerald-400" />
-                2. Mandatory Physical Condition Photograph *
-              </h3>
-              <span className="text-[10px] font-mono uppercase bg-rose-950/80 text-rose-300 border border-rose-800/60 px-2 py-0.5 rounded">
-                Mandatory Forensic Requirement
-              </span>
-            </div>
-
-            <CameraCapture
-              onCaptureCompleted={(cid) => {
-                setProofCid(cid);
-              }}
-              label="Real-Time Handover Condition Photo"
-              required={true}
-            />
-
-            {proofCid && (
-              <div className="p-3 rounded-lg bg-emerald-950/30 border border-emerald-800/50 flex items-center gap-2 text-xs font-mono text-emerald-300">
-                <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0" />
-                <span>Proof CID Locked: {proofCid}</span>
+              <div className="f" style={{ marginTop: "20px" }}>
+                <label htmlFor="receive-note">
+                  Inspection remarks &amp; seal condition
+                </label>
+                <textarea
+                  id="receive-note"
+                  rows={2}
+                  className="in"
+                  value={statusNote}
+                  onChange={(e) => setStatusNote(e.target.value)}
+                  placeholder="Document package wear, seal integrity, or storage locker..."
+                />
               </div>
-            )}
-          </div>
 
-          {/* Step 3: Intake Condition Notes */}
-          <div className="rounded-xl border border-slate-800 bg-slate-900 p-6 space-y-4">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-              3. Custody Intake Status Note
-            </h3>
-
-            <div>
-              <label className="text-xs font-medium text-slate-400 block mb-1">
-                Inspection Remarks & Seal Condition
-              </label>
-              <textarea
-                rows={2}
-                value={statusNote}
-                onChange={(e) => setStatusNote(e.target.value)}
-                placeholder="Document any package wear, seal integrity, storage location (e.g. Evidence Locker C-12)..."
-                className="w-full px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-xs text-slate-200 focus:outline-none focus:border-blue-500"
-              />
-            </div>
-          </div>
-
-          {/* Submit Receipt */}
-          <div className="flex justify-end gap-4 pt-2">
-            <button
-              type="submit"
-              disabled={!proofCid || (txStatus.step !== "idle" && txStatus.step !== "error")}
-              className="px-6 py-2.5 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-semibold text-xs rounded-lg transition-colors shadow-md flex items-center gap-2"
-            >
-              <CheckCircle2 className="h-4 w-4" />
-              Confirm Custody Receipt & Commit Proof to Ledger
-            </button>
-          </div>
+              <p
+                style={{
+                  marginTop: "18px",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "12px",
+                  flexWrap: "wrap",
+                }}
+              >
+                <button
+                  type="submit"
+                  disabled={
+                    !proofCid ||
+                    (txStatus.step !== "idle" && txStatus.step !== "error")
+                  }
+                  className="btn"
+                >
+                  Confirm receipt
+                </button>
+                <small style={{ color: "#4a505a" }}>
+                  Available once the condition photograph is added.
+                </small>
+              </p>
+            </>
+          )}
         </form>
       )}
 
-      {/* Transaction Modal */}
       <TransactionModal
         status={txStatus}
-        title="Custody Receipt Confirmation"
+        title="Custody receipt confirmation"
         onClose={() => setTxStatus({ step: "idle", message: "" })}
         onSuccessAction={() =>
           router.push(`/evidence/${encodeURIComponent(selectedId)}`)
         }
-        successActionLabel="View Updated Evidence History"
+        successActionLabel="View updated evidence record"
       />
     </div>
   );
@@ -324,7 +427,7 @@ function ReceiveContent() {
 
 export default function ReceiveCustodyPage() {
   return (
-    <React.Suspense fallback={<div className="p-8 text-center text-xs text-slate-400">Loading receipt module...</div>}>
+    <React.Suspense fallback={<div className="note">Loading receipt module…</div>}>
       <ReceiveContent />
     </React.Suspense>
   );

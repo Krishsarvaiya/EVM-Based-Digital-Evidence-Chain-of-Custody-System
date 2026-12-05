@@ -8,18 +8,6 @@ import { getContract, parseBlockchainError } from "../../lib/blockchain/client";
 import { CustodyStatus, EvidenceOnChain, TxStatus } from "../../lib/types";
 import { fetchIPFSJSON } from "../../lib/ipfs/client";
 import { TransactionModal } from "../../components/TransactionModal";
-import {
-  ArrowRightLeft,
-  CheckCircle2,
-  XCircle,
-  Clock,
-  User,
-  Shield,
-  FileCheck,
-  AlertCircle,
-  RefreshCw,
-  Search,
-} from "lucide-react";
 
 interface PendingTransferItem {
   evidence: EvidenceOnChain;
@@ -29,10 +17,12 @@ interface PendingTransferItem {
 function TransferContent() {
   const searchParams = useSearchParams();
   const prefillId = searchParams.get("id") || "";
+  const initialTab =
+    searchParams.get("tab") === "pending" ? "PENDING" : "REQUEST";
 
   const { isConnected, roles, address } = useWallet();
 
-  const [activeTab, setActiveTab] = useState<"REQUEST" | "PENDING">("REQUEST");
+  const [activeTab, setActiveTab] = useState<"REQUEST" | "PENDING">(initialTab);
   const [targetEvidenceId, setTargetEvidenceId] = useState<string>(prefillId);
   const [pendingItems, setPendingItems] = useState<PendingTransferItem[]>([]);
   const [loadingPending, setLoadingPending] = useState<boolean>(false);
@@ -65,11 +55,13 @@ function TransferContent() {
             createdAt: Number(data.createdAt),
           };
 
-          let caseNumber = "Unknown";
+          let caseNumber: string | undefined;
           try {
             const meta = await fetchIPFSJSON(onChain.encryptedMetadataHash);
             if (meta?.caseNumber) caseNumber = meta.caseNumber;
-          } catch {}
+          } catch {
+            // metadata unavailable
+          }
 
           list.push({ evidence: onChain, caseNumber });
         }
@@ -87,7 +79,6 @@ function TransferContent() {
     loadPendingTransfers();
   }, [isConnected]);
 
-  // Custodian submits custody request
   const handleRequestTransfer = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!isConnected) {
@@ -118,7 +109,7 @@ function TransferContent() {
 
       setTxStatus({
         step: "confirmed",
-        message: `Custody transfer request for ${targetEvidenceId} submitted! Waiting for Investigating Officer approval.`,
+        message: `Custody transfer request for ${targetEvidenceId.trim()} submitted. Waiting for Investigating Officer approval.`,
         txHash: receipt.hash,
       });
 
@@ -134,7 +125,6 @@ function TransferContent() {
     }
   };
 
-  // Officer approves transfer
   const handleApproveTransfer = async (id: string) => {
     try {
       setTxStatus({
@@ -155,7 +145,7 @@ function TransferContent() {
 
       setTxStatus({
         step: "confirmed",
-        message: `Transfer for ${id} approved! The receiving custodian can now capture physical condition proof and confirm receipt.`,
+        message: `Transfer for ${id} approved. Custody moves only after the receiving custodian photographs the item and confirms receipt.`,
         txHash: receipt.hash,
       });
 
@@ -170,7 +160,6 @@ function TransferContent() {
     }
   };
 
-  // Officer or requester cancels/rejects transfer
   const handleCancelTransfer = async (id: string) => {
     try {
       setTxStatus({
@@ -191,7 +180,7 @@ function TransferContent() {
 
       setTxStatus({
         step: "confirmed",
-        message: `Transfer request for ${id} was cancelled.`,
+        message: `Transfer request for ${id} was declined and cancelled.`,
         txHash: receipt.hash,
       });
 
@@ -208,211 +197,182 @@ function TransferContent() {
 
   const truncateAddress = (addr: string) => {
     if (!addr) return "N/A";
-    return `${addr.substring(0, 6)}...${addr.substring(addr.length - 4)}`;
+    return `${addr.substring(0, 6)}…${addr.substring(addr.length - 4)}`;
   };
 
   return (
-    <div className="max-w-4xl mx-auto space-y-8">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-800 pb-4">
-        <div>
-          <h1 className="text-xl font-bold text-white flex items-center gap-2">
-            <ArrowRightLeft className="h-5 w-5 text-blue-400" />
-            Chain of Custody Handover Protocol
-          </h1>
-          <p className="text-xs text-slate-400 mt-1">
-            Two-party cryptographic protocol: Custodian request → Investigating Officer authorization.
-          </p>
+    <div>
+      <div className="row" style={{ alignItems: "flex-start", marginBottom: "6px" }}>
+        <div style={{ flex: "2 1 300px" }}>
+          <h1>Transfers</h1>
+          <p className="ec-sub">Move custody from one person to the next.</p>
         </div>
-
-        {/* Tab switch */}
-        <div className="flex items-center gap-1 bg-slate-900 p-1 rounded-lg border border-slate-800 text-xs">
-          <button
-            onClick={() => setActiveTab("REQUEST")}
-            className={`px-3 py-1.5 rounded-md font-medium transition-colors ${
-              activeTab === "REQUEST"
-                ? "bg-blue-600 text-white shadow-sm"
-                : "text-slate-400 hover:text-white"
-            }`}
-          >
-            Request Custody
-          </button>
-          <button
-            onClick={() => {
-              setActiveTab("PENDING");
-              loadPendingTransfers();
-            }}
-            className={`px-3 py-1.5 rounded-md font-medium transition-colors flex items-center gap-1.5 ${
-              activeTab === "PENDING"
-                ? "bg-blue-600 text-white shadow-sm"
-                : "text-slate-400 hover:text-white"
-            }`}
-          >
-            <span>Pending Authorizations</span>
-            {pendingItems.length > 0 && (
-              <span className="px-1.5 py-0.2 rounded-full bg-amber-500 text-[10px] text-black font-bold">
-                {pendingItems.length}
-              </span>
-            )}
-          </button>
-        </div>
-      </div>
-
-      {/* Tab 1: Request Custody Handover */}
-      {activeTab === "REQUEST" && (
-        <div className="space-y-6">
-          <form
-            onSubmit={handleRequestTransfer}
-            className="rounded-xl border border-slate-800 bg-slate-900 p-6 space-y-4"
-          >
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-              Submit Custody Transfer Request
-            </h3>
-            <p className="text-xs text-slate-400 leading-relaxed">
-              Receiving custodians (forensic analysts, laboratory intake specialists, or court bailiffs) must specify the registered Evidence ID. A formal request is logged on the smart contract for officer review.
-            </p>
-
-            <div className="space-y-3 pt-2">
-              <div>
-                <label className="text-xs font-medium text-slate-400 block mb-1">
-                  Target Evidence ID *
-                </label>
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. ITEM-5075"
-                    value={targetEvidenceId}
-                    onChange={(e) => setTargetEvidenceId(e.target.value)}
-                    className="flex-1 px-3 py-2 bg-slate-950 border border-slate-800 rounded-lg text-xs font-mono font-bold text-blue-400 focus:outline-none focus:border-blue-500"
-                  />
-                  <button
-                    type="submit"
-                    disabled={txStatus.step !== "idle" && txStatus.step !== "error"}
-                    className="px-5 py-2 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white text-xs font-semibold rounded-lg shadow-sm flex items-center gap-1.5 transition-colors"
-                  >
-                    <ArrowRightLeft className="h-4 w-4" />
-                    Submit Request
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {!roles.isCustodian && !roles.isAdmin && isConnected && (
-              <div className="p-3 rounded-lg bg-amber-950/40 border border-amber-800/60 text-amber-300 text-xs flex items-center gap-2 mt-4">
-                <AlertCircle className="h-4 w-4 shrink-0" />
-                <span>
-                  Your connected wallet does not currently hold CUSTODIAN_ROLE on the smart contract. Contact an Admin to assign roles.
-                </span>
-              </div>
-            )}
-          </form>
-        </div>
-      )}
-
-      {/* Tab 2: Pending Transfer Authorizations */}
-      {activeTab === "PENDING" && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-              Active Handover Requests Awaiting Officer Approval
-            </h3>
+        {activeTab === "PENDING" && (
+          <div style={{ flex: "0 0 auto" }}>
             <button
+              type="button"
               onClick={loadPendingTransfers}
               disabled={loadingPending}
-              className="text-xs text-slate-400 hover:text-white flex items-center gap-1"
+              className="bt2"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${loadingPending ? "animate-spin" : ""}`} />
-              Refresh
+              {loadingPending ? "Refreshing…" : "Refresh"}
             </button>
           </div>
+        )}
+      </div>
 
-          {loadingPending ? (
-            <div className="p-12 text-center text-slate-400 text-xs flex flex-col items-center gap-2">
-              <RefreshCw className="h-5 w-5 animate-spin text-blue-400" />
-              <span>Scanning smart contract state machine...</span>
+      <div className="tabs" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "REQUEST"}
+          className={activeTab === "REQUEST" ? "on" : undefined}
+          onClick={() => setActiveTab("REQUEST")}
+        >
+          Request custody
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === "PENDING"}
+          className={activeTab === "PENDING" ? "on" : undefined}
+          onClick={() => {
+            setActiveTab("PENDING");
+            loadPendingTransfers();
+          }}
+        >
+          <span>Pending authorizations</span>
+          {pendingItems.length > 0 && (
+            <span className="p a">{pendingItems.length}</span>
+          )}
+        </button>
+      </div>
+
+      {activeTab === "REQUEST" && (
+        <form onSubmit={handleRequestTransfer} style={{ maxWidth: "520px" }}>
+          <p style={{ marginTop: 0 }}>
+            Enter the evidence ID. The investigating officer is asked to approve.
+          </p>
+
+          <div className="f">
+            <label htmlFor="transfer-evidence-id">
+              Evidence ID <i>required</i>
+            </label>
+            <input
+              id="transfer-evidence-id"
+              type="text"
+              required
+              className="in mono"
+              placeholder="e.g. ITEM-5075"
+              value={targetEvidenceId}
+              onChange={(e) => setTargetEvidenceId(e.target.value)}
+            />
+          </div>
+
+          <button
+            type="submit"
+            disabled={txStatus.step !== "idle" && txStatus.step !== "error"}
+            className="btn"
+          >
+            Submit request
+          </button>
+
+          {!roles.isCustodian && !roles.isAdmin && isConnected && (
+            <div className="note note-warn" style={{ marginTop: "16px" }}>
+              Your connected wallet does not currently hold{" "}
+              <span className="mono">CUSTODIAN_ROLE</span> on the smart
+              contract. Contact an Administrator to assign roles.
             </div>
+          )}
+        </form>
+      )}
+
+      {activeTab === "PENDING" && (
+        <div>
+          {loadingPending ? (
+            <div className="note">Scanning pending custody requests…</div>
           ) : pendingItems.length === 0 ? (
-            <div className="p-12 text-center rounded-xl border border-slate-800 bg-slate-900/40 space-y-2">
-              <CheckCircle2 className="h-8 w-8 text-slate-600 mx-auto" />
-              <h4 className="text-sm font-semibold text-slate-300">
-                No Pending Transfer Requests
-              </h4>
-              <p className="text-xs text-slate-500">
-                All evidence items are securely checked in under active custody.
+            <div className="empty">
+              <h3>No pending transfer requests</h3>
+              <p>
+                All registered evidence items are currently checked in under
+                active custody.
               </p>
             </div>
           ) : (
-            <div className="space-y-3">
+            <div>
               {pendingItems.map((item) => {
                 const e = item.evidence;
                 const canApprove =
                   roles.isAdmin ||
                   (address &&
                     (address.toLowerCase() === e.assignedIO.toLowerCase() ||
-                      address.toLowerCase() === e.currentCustodian.toLowerCase()));
+                      address.toLowerCase() ===
+                        e.currentCustodian.toLowerCase()));
 
                 return (
-                  <div
-                    key={e.evidenceId}
-                    className="p-5 rounded-xl border border-slate-800 bg-slate-900 space-y-4 shadow-sm"
-                  >
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-800/80 pb-3">
-                      <div>
+                  <div key={e.evidenceId} style={{ marginBottom: "18px" }}>
+                    <div className="li">
+                      <span>
                         <Link
                           href={`/evidence/${encodeURIComponent(e.evidenceId)}`}
-                          className="text-sm font-bold font-mono text-blue-400 hover:underline"
+                          className="mono"
+                          style={{ textDecoration: "none" }}
                         >
-                          {e.evidenceId}
+                          <b>{e.evidenceId}</b>
                         </Link>
-                        <span className="text-xs text-slate-400 ml-2">
-                          Case: <span className="font-mono text-slate-300">{item.caseNumber}</span>
-                        </span>
-                      </div>
-
-                      <span className="px-2 py-0.5 text-[10px] font-mono uppercase rounded bg-amber-950/80 text-amber-300 border border-amber-800/60 w-fit">
-                        Status: Transfer Requested
+                        {item.caseNumber ? ` · ${item.caseNumber}` : ""}
+                        <br />
+                        <small>
+                          Requested by{" "}
+                          <span className="mono" title={e.pendingCustodian}>
+                            {truncateAddress(e.pendingCustodian)}
+                          </span>{" "}
+                          · current custodian{" "}
+                          <span className="mono" title={e.currentCustodian}>
+                            {truncateAddress(e.currentCustodian)}
+                          </span>
+                        </small>
                       </span>
+                      <span className="p a">Awaiting approval</span>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs font-mono">
-                      <div>
-                        <span className="text-[10px] text-slate-500 uppercase block">
-                          Current Custodian
-                        </span>
-                        <span className="text-slate-300 break-all">{e.currentCustodian}</span>
-                      </div>
-                      <div>
-                        <span className="text-[10px] text-amber-400 uppercase block">
-                          Requested By (Pending Custodian)
-                        </span>
-                        <span className="text-amber-300 break-all">{e.pendingCustodian}</span>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between pt-2 border-t border-slate-800/60">
-                      <span className="text-[11px] text-slate-400">
-                        {canApprove
-                          ? "You are authorized to approve or reject this transfer."
-                          : "Authorization restricted to assigned Investigating Officer or current custodian."}
-                      </span>
-
-                      <div className="flex items-center gap-2">
+                    <div style={{ padding: "14px 0 4px" }}>
+                      <div
+                        style={{
+                          display: "flex",
+                          gap: "8px",
+                          flexWrap: "wrap",
+                          alignItems: "center",
+                        }}
+                      >
                         <button
-                          onClick={() => handleCancelTransfer(e.evidenceId)}
-                          className="px-3 py-1.5 text-xs font-medium text-slate-400 hover:text-rose-300 bg-slate-800 hover:bg-slate-700 rounded-md transition-colors"
-                        >
-                          Reject
-                        </button>
-
-                        <button
+                          type="button"
                           onClick={() => handleApproveTransfer(e.evidenceId)}
                           disabled={!canApprove}
-                          className="px-3.5 py-1.5 text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 disabled:opacity-40 rounded-md transition-colors shadow-sm"
+                          className="btn"
                         >
-                          Approve Transfer
+                          Approve request
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleCancelTransfer(e.evidenceId)}
+                          className="bt2"
+                        >
+                          Decline
                         </button>
                       </div>
+                      <p
+                        style={{
+                          color: "#4a505a",
+                          fontSize: "13px",
+                          margin: "8px 0 0",
+                        }}
+                      >
+                        {canApprove
+                          ? `Approving does not move the item. Custody changes only when ${truncateAddress(e.pendingCustodian)} confirms receipt.`
+                          : "Authorization restricted to the assigned investigating officer, current custodian, or administrator."}
+                      </p>
                     </div>
                   </div>
                 );
@@ -422,10 +382,9 @@ function TransferContent() {
         </div>
       )}
 
-      {/* Transaction Modal */}
       <TransactionModal
         status={txStatus}
-        title="Custody Handover Transaction"
+        title="Custody handover transaction"
         onClose={() => setTxStatus({ step: "idle", message: "" })}
       />
     </div>
@@ -434,7 +393,7 @@ function TransferContent() {
 
 export default function CustodyTransferPage() {
   return (
-    <React.Suspense fallback={<div className="p-8 text-center text-xs text-slate-400">Loading transfer module...</div>}>
+    <React.Suspense fallback={<div className="note">Loading transfers…</div>}>
       <TransferContent />
     </React.Suspense>
   );
