@@ -28,12 +28,22 @@ export function getContractAddress(): string {
   );
 }
 
+export function getInjectedEthereum(): any {
+  if (typeof window === "undefined") return null;
+  let eth = (window as any).ethereum;
+  if (eth?.providers && Array.isArray(eth.providers)) {
+    eth = eth.providers.find((p: any) => p.isMetaMask) || eth.providers[0];
+  }
+  return eth;
+}
+
 /**
  * Returns a read-only provider (injected or JSON-RPC fallback)
  */
 export function getReadOnlyProvider(): ethers.Provider {
-  if (typeof window !== "undefined" && (window as any).ethereum) {
-    return new BrowserProvider((window as any).ethereum);
+  const eth = getInjectedEthereum();
+  if (eth) {
+    return new BrowserProvider(eth);
   }
   return new ethers.JsonRpcProvider(RPC_URL);
 }
@@ -42,11 +52,12 @@ export function getReadOnlyProvider(): ethers.Provider {
  * Returns browser provider and signer
  */
 export async function getSigner(): Promise<{ provider: BrowserProvider; signer: JsonRpcSigner }> {
-  if (typeof window === "undefined" || !(window as any).ethereum) {
+  const eth = getInjectedEthereum();
+  if (!eth) {
     throw new Error("No EVM wallet detected. Please install or enable MetaMask.");
   }
 
-  const provider = new BrowserProvider((window as any).ethereum);
+  const provider = new BrowserProvider(eth);
   const network = await provider.getNetwork();
   const currentChainId = Number(network.chainId);
 

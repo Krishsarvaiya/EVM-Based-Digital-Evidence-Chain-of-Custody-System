@@ -114,14 +114,31 @@ export function WalletProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const getEthereumProvider = (): any => {
+    if (typeof window === "undefined") return null;
+    let eth = (window as any).ethereum;
+    if (eth?.providers && Array.isArray(eth.providers)) {
+      eth = eth.providers.find((p: any) => p.isMetaMask) || eth.providers[0];
+    }
+    return eth;
+  };
+
   const connectWallet = async () => {
-    if (typeof window === "undefined" || !(window as any).ethereum) {
-      alert("No EVM wallet found. Please install MetaMask to interact with the forensic blockchain.");
+    let ethereum = getEthereumProvider();
+    
+    // In case the provider script is injected slightly after initial click
+    if (!ethereum) {
+      await new Promise((res) => setTimeout(res, 300));
+      ethereum = getEthereumProvider();
+    }
+
+    if (!ethereum) {
+      alert("No EVM wallet detected yet. Please refresh the page (press F5 or Ctrl+R) so MetaMask can inject into this tab.");
       return;
     }
     try {
       setIsLoading(true);
-      const provider = new BrowserProvider((window as any).ethereum);
+      const provider = new BrowserProvider(ethereum);
       const accounts = await provider.send("eth_requestAccounts", []);
       if (accounts.length > 0) {
         await loadAccountData(accounts[0], provider);
