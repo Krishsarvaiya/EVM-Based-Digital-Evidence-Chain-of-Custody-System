@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useWallet } from "./wallet/WalletContext";
@@ -78,6 +78,9 @@ function getPageTitle(pathname: string): string {
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname() || "/";
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [copiedAddr, setCopiedAddr] = useState(false);
+  const accountMenuRef = useRef<HTMLDivElement | null>(null);
 
   const {
     address,
@@ -91,7 +94,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     setDrawerOpen(false);
+    setAccountMenuOpen(false);
   }, [pathname]);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (
+        accountMenuRef.current &&
+        !accountMenuRef.current.contains(e.target as Node)
+      ) {
+        setAccountMenuOpen(false);
+      }
+    };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setAccountMenuOpen(false);
+    };
+    document.addEventListener("mousedown", handleOutside);
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      document.removeEventListener("mousedown", handleOutside);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [accountMenuOpen]);
 
   const pageTitle = getPageTitle(pathname);
 
@@ -105,11 +130,25 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const activeRoleLabels: string[] = [];
   if (isConnected && isCorrectNetwork) {
-    if (roles.isAdmin) activeRoleLabels.push("Admin");
-    if (roles.isOfficer) activeRoleLabels.push("Officer");
-    if (roles.isCustodian) activeRoleLabels.push("Custodian");
-    if (roles.isAuditor) activeRoleLabels.push("Auditor");
+    if (roles.isAdmin) activeRoleLabels.push("Administrator");
+    if (roles.isOfficer) activeRoleLabels.push("Investigating officer");
+    if (roles.isCustodian) activeRoleLabels.push("Receiving custodian");
+    if (roles.isAuditor) activeRoleLabels.push("Court auditor");
   }
+
+  const primaryRoleSummary =
+    activeRoleLabels.length > 0 ? activeRoleLabels[0] : "Read-only";
+
+  const handleCopyAddress = async () => {
+    if (!address) return;
+    try {
+      await navigator.clipboard.writeText(address);
+      setCopiedAddr(true);
+      setTimeout(() => setCopiedAddr(false), 1800);
+    } catch {
+      // ignore
+    }
+  };
 
   return (
     <div className={`ec-shell${drawerOpen ? " ec-drawer-open" : ""}`}>
@@ -152,7 +191,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </nav>
 
         <footer className="ec-aside-footer">
-          EVM Chain of Custody &nbsp;·&nbsp; OpenZeppelin RBAC
+          EvidenceChain &nbsp;·&nbsp; Chain of Custody Ledger
         </footer>
       </aside>
 
@@ -175,56 +214,147 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </span>
           </div>
 
-          <div className="ec-wallet-bar">
+          <div className="ec-wallet-bar" ref={accountMenuRef}>
             {isConnected && !isCorrectNetwork && (
               <button
                 type="button"
                 onClick={switchNetwork}
-                className="p a"
-                style={{ cursor: "pointer", border: "1px solid #d8c39b", padding: "6px 10px" }}
+                className="bt2 bt2-compact"
+                style={{ color: "#8a5300", borderColor: "#d8c39b", background: "#fff6e5" }}
               >
                 Switch to {CHAIN_NAME}
               </button>
             )}
 
-            {isConnected && isCorrectNetwork && activeRoleLabels.length > 0 && (
-              <div className="hidden sm:flex items-center gap-1.5">
-                {activeRoleLabels.map((roleLabel) => (
-                  <span key={roleLabel} className="p g">
-                    {roleLabel}
-                  </span>
-                ))}
-              </div>
-            )}
-
             {isConnected && address ? (
-              <div className="ec-wallet-pill">
-                <span className="ec-wallet-dot" aria-hidden="true" />
-                <span className="mono" title={address}>
-                  {truncateAddress(address)}
-                </span>
+              <>
                 <button
                   type="button"
-                  onClick={disconnectWallet}
-                  title="Disconnect wallet"
-                  aria-label="Disconnect wallet"
-                  className="ec-icon-btn"
+                  className="ec-account-btn"
+                  aria-expanded={accountMenuOpen}
+                  aria-haspopup="menu"
+                  onClick={() => setAccountMenuOpen((prev) => !prev)}
                 >
+                  <span
+                    className={`ec-wallet-dot${isCorrectNetwork ? "" : " warn"}`}
+                    aria-hidden="true"
+                  />
+                  {isCorrectNetwork && (
+                    <span className="hidden sm:inline ec-account-role">
+                      {primaryRoleSummary} ·
+                    </span>
+                  )}
+                  <span className="mono" style={{ fontSize: "12.5px" }}>
+                    {truncateAddress(address)}
+                  </span>
                   <svg
-                    width="14"
-                    height="14"
+                    width="13"
+                    height="13"
                     viewBox="0 0 24 24"
                     fill="none"
                     stroke="currentColor"
-                    strokeWidth="1.8"
+                    strokeWidth="2"
                     strokeLinecap="round"
                     strokeLinejoin="round"
+                    style={{ color: "#526763" }}
                     aria-hidden="true"
                   >
-                    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4 M16 17l5-5-5-5 M21 12H9" />
+                    <path d="M6 9l6 6 6-6" />
                   </svg>
                 </button>
-              </div>
+
+                {accountMenuOpen && (
+                  <div className="ec-account-menu" role="menu">
+                    <div
+                      style={{
+                        display: "flex",
+                        justifyContent: "space-between",
+                        alignItems: "center",
+                        marginBottom: "4px",
+                      }}
+                    >
+                      <span style={{ fontSize: "11px", color: "#526763", fontWeight: 600 }}>
+                        Connected account
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleCopyAddress}
+                        style={{
+                          background: "none",
+                          border: 0,
+                          padding: 0,
+                          color: "#135953",
+                          fontSize: "12px",
+                          fontWeight: 600,
+                          cursor: "pointer",
+                        }}
+                      >
+                        {copiedAddr ? "Copied" : "Copy"}
+                      </button>
+                    </div>
+                    <div
+                      className="mono"
+                      style={{
+                        fontSize: "12px",
+                        wordBreak: "break-all",
+                        color: "#182f34",
+                      }}
+                    >
+                      {address}
+                    </div>
+
+                    <hr />
+
+                    <div style={{ marginBottom: "8px" }}>
+                      <span
+                        style={{
+                          display: "block",
+                          fontSize: "11px",
+                          color: "#526763",
+                          fontWeight: 600,
+                        }}
+                      >
+                        Network
+                      </span>
+                      <span style={{ fontSize: "13px", color: "#182f34" }}>
+                        {isCorrectNetwork ? CHAIN_NAME : "Wrong network"}
+                      </span>
+                    </div>
+
+                    <div>
+                      <span
+                        style={{
+                          display: "block",
+                          fontSize: "11px",
+                          color: "#526763",
+                          fontWeight: 600,
+                        }}
+                      >
+                        Assigned roles
+                      </span>
+                      <span style={{ fontSize: "13px", color: "#182f34" }}>
+                        {activeRoleLabels.length > 0
+                          ? activeRoleLabels.join(", ")
+                          : "No assigned roles (read-only)"}
+                      </span>
+                    </div>
+
+                    <hr />
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="ec-menu-action"
+                      onClick={() => {
+                        setAccountMenuOpen(false);
+                        disconnectWallet();
+                      }}
+                    >
+                      Disconnect wallet
+                    </button>
+                  </div>
+                )}
+              </>
             ) : (
               <button
                 type="button"

@@ -182,18 +182,32 @@ body {
   align-items: center;
   gap: 8px;
   flex-shrink: 0;
+  position: relative;
 }
 
-.ec-wallet-pill {
+.ec-account-btn {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  background: #f5f8f6;
+  height: 36px;
+  padding: 0 12px;
+  background: #ffffff;
   border: 1px solid var(--line);
   border-radius: 6px;
-  padding: 5px 10px;
-  font-size: 12px;
   color: var(--ink);
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.ec-account-btn:hover {
+  background: #f5f8f6;
+  border-color: var(--input-line);
+}
+
+.ec-account-role {
+  color: var(--muted);
+  font-weight: 500;
 }
 
 .ec-wallet-dot {
@@ -204,20 +218,46 @@ body {
   flex-shrink: 0;
 }
 
-.ec-icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 4px;
+.ec-wallet-dot.warn {
+  background: #8a5300;
+}
+
+.ec-account-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 280px;
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  box-shadow: 0 8px 24px rgba(24, 47, 52, 0.1);
+  padding: 12px 14px;
+  z-index: 60;
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.ec-account-menu hr {
   border: 0;
+  border-top: 1px solid var(--line);
+  margin: 10px 0;
+}
+
+.ec-menu-action {
+  width: 100%;
+  text-align: left;
   background: transparent;
-  color: #526763;
+  border: 0;
+  padding: 7px 8px;
   border-radius: 4px;
+  font-size: 13px;
+  font-weight: 500;
+  font-family: inherit;
+  color: #a3261f;
   cursor: pointer;
 }
 
-.ec-icon-btn:hover {
-  color: #a3261f;
+.ec-menu-action:hover {
   background: #fdf0ee;
 }
 
