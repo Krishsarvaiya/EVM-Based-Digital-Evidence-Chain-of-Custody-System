@@ -3,7 +3,7 @@
   "deployer": "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266",
   "network": "localhost",
   "chainId": "31337",
-  "deployedAt": "2026-12-07T06:03:29.389Z",
+  "deployedAt": "2026-12-07T06:20:08.897Z",
   "abi": [
     {
       "inputs": [],

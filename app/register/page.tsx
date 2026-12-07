@@ -195,10 +195,10 @@ export default function RegisterEvidencePage() {
         </div>
       </div>
 
-      {!roles.isOfficer && !roles.isAdmin && isConnected && (
+      {!roles.isOfficer && isConnected && (
         <div className="note note-warn" style={{ marginBottom: "18px" }}>
           Connected wallet does not have <span className="mono">OFFICER_ROLE</span>.
-          Only an Investigating Officer or Administrator can commit new evidence.
+          Only an Investigating Officer can commit new evidence.
         </div>
       )}
 

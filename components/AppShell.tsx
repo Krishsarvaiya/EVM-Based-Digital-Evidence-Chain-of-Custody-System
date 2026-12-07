@@ -129,15 +129,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     `${addr.substring(0, 6)}…${addr.substring(addr.length - 4)}`;
 
   const activeRoleLabels: string[] = [];
+  const shortRoleLabels: string[] = [];
   if (isConnected && isCorrectNetwork) {
-    if (roles.isAdmin) activeRoleLabels.push("Administrator");
-    if (roles.isOfficer) activeRoleLabels.push("Investigating officer");
-    if (roles.isCustodian) activeRoleLabels.push("Receiving custodian");
-    if (roles.isAuditor) activeRoleLabels.push("Court auditor");
+    if (roles.isOfficer) {
+      activeRoleLabels.push("Investigating officer");
+      shortRoleLabels.push("Officer");
+    }
+    if (roles.isCustodian) {
+      activeRoleLabels.push("Receiving custodian");
+      shortRoleLabels.push("Custodian");
+    }
+    if (roles.isAuditor) {
+      activeRoleLabels.push("Court auditor");
+      shortRoleLabels.push("Auditor");
+    }
+    if (roles.isAdmin) {
+      activeRoleLabels.push("Administrator");
+      shortRoleLabels.push("Admin");
+    }
   }
 
   const primaryRoleSummary =
-    activeRoleLabels.length > 0 ? activeRoleLabels[0] : "Read-only";
+    shortRoleLabels.length > 0 ? shortRoleLabels.join(", ") : "Read-only";
 
   const handleCopyAddress = async () => {
     if (!address) return;

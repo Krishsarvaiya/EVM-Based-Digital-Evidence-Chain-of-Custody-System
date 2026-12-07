@@ -121,11 +121,32 @@ function ReceiveContent() {
       }
 
       setApprovedItems(list);
-      if (
-        list.length > 0 &&
-        (!selectedId || !list.some((i) => i.evidence.evidenceId === selectedId))
-      ) {
-        setSelectedId(list[0].evidence.evidenceId);
+      if (list.length > 0) {
+        const ownMatch = address
+          ? list.find(
+              (i) =>
+                i.evidence.pendingCustodian.toLowerCase() ===
+                address.toLowerCase()
+            )
+          : undefined;
+        const currentSelected = list.find(
+          (i) => i.evidence.evidenceId === selectedId
+        );
+
+        if (prefillId && list.some((i) => i.evidence.evidenceId === prefillId)) {
+          setSelectedId(prefillId);
+        } else if (
+          currentSelected &&
+          (!ownMatch ||
+            currentSelected.evidence.pendingCustodian.toLowerCase() ===
+              address?.toLowerCase())
+        ) {
+          // keep current selection
+        } else if (ownMatch) {
+          setSelectedId(ownMatch.evidence.evidenceId);
+        } else {
+          setSelectedId(list[0].evidence.evidenceId);
+        }
       }
     } catch (err) {
       console.error("Error loading approved transfers:", err);
@@ -136,7 +157,7 @@ function ReceiveContent() {
 
   useEffect(() => {
     loadApprovedTransfers();
-  }, [isConnected]);
+  }, [isConnected, address]);
 
   const handleConfirmReceipt = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -266,15 +287,24 @@ function ReceiveContent() {
                 value={selectedId}
                 onChange={(e) => setSelectedId(e.target.value)}
               >
-                {approvedItems.map((item) => (
-                  <option
-                    key={item.evidence.evidenceId}
-                    value={item.evidence.evidenceId}
-                  >
-                    {item.evidence.evidenceId} —{" "}
-                    {item.caseNumber || "Unassigned case"}
-                  </option>
-                ))}
+                {approvedItems.map((item) => {
+                  const isMine =
+                    address &&
+                    item.evidence.pendingCustodian.toLowerCase() ===
+                      address.toLowerCase();
+                  return (
+                    <option
+                      key={item.evidence.evidenceId}
+                      value={item.evidence.evidenceId}
+                    >
+                      {item.evidence.evidenceId} —{" "}
+                      {item.caseNumber || "Unassigned case"}{" "}
+                      {isMine
+                        ? "(Assigned to you)"
+                        : `(Assigned to ${truncateAddress(item.evidence.pendingCustodian)})`}
+                    </option>
+                  );
+                })}
               </select>
             </div>
           )}
@@ -397,6 +427,7 @@ function ReceiveContent() {
                   type="submit"
                   disabled={
                     !proofCid ||
+                    (isConnected && !isPendingCustodian) ||
                     (txStatus.step !== "idle" && txStatus.step !== "error")
                   }
                   className="btn"

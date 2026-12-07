@@ -277,11 +277,13 @@ function TransferContent() {
             Submit request
           </button>
 
-          {!roles.isCustodian && !roles.isAdmin && isConnected && (
+          {!roles.isCustodian && isConnected && (
             <div className="note note-warn" style={{ marginTop: "16px" }}>
               Your connected wallet does not currently hold{" "}
               <span className="mono">CUSTODIAN_ROLE</span> on the smart
-              contract. Contact an Administrator to assign roles.
+              contract (even if it holds Administrator). Grant{" "}
+              <span className="mono">CUSTODIAN_ROLE</span> in the Admin console
+              before submitting a request.
             </div>
           )}
         </form>
